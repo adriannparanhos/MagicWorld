@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: MAT_StylizedOrb_Core
+  m_Shader: {fileID: 4800000, guid: 1dd31b0f42ab52c49815ee1676e1f1e8, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 3000
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Alpha: 0.94
+    - _BlendMode: 0
+    - _CenterAlpha: 0.95
+    - _DarkMode: 0
+    - _DstBlend: 1
+    - _EdgeFade: 0
+    - _Erosion: 0
+    - _ErosionSoftness: 0.065
+    - _FresnelIntensity: 1.1
+    - _FresnelPower: 1.8
+    - _HdrClamp: 2.15
+    - _NoiseScale: 3.5
+    - _Sharpness: 1
+    - _SrcBlend: 5
+    m_Colors:
+    - _CoreColor: {r: 1.9, g: 1.75, b: 2, a: 1}
+    - _NoiseTiling: {r: 1, g: 1, b: 1.5, a: 1.5}
+    - _RimColor: {r: 1.35, g: 0.72, b: 2, a: 1}
+    - _ScrollSpeed: {r: 0.4, g: -1.2, b: -0.35, a: 0.9}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

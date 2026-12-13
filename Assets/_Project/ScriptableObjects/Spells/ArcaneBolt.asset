@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b9b208a90adbea943b57a3786ee19e8f, type: 3}
+  m_Name: ArcaneBolt
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Combat.SpellData
+  spellId: arcane_bolt
+  spellName: Arcane Bolt
+  spellColor: {r: 0.25, g: 0.82, b: 1, a: 1}
+  manaCost: 8
+  cooldown: 0.3
+  damage: 10
+  projectileSpeed: 42
+  lifetime: 3
+  castClip: {fileID: 8300000, guid: 81dbc2b345d4a4d8aa98f60aa04e5145, type: 3}
+  impactClip: {fileID: 8300000, guid: a15c0f3fe74004cf89b51cfd5604f582, type: 3}
+  volume: 0.75

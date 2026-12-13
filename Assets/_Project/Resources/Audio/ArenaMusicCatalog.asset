@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 24c9469a7f098594f82bbcd54ebc099a, type: 3}
+  m_Name: ArenaMusicCatalog
+  m_EditorClassIdentifier: Assembly-CSharp:MagicWorld.Audio:ArenaMusicCatalog
+  defaultArenaTrack: {fileID: 8300000, guid: d76dba9234223de458371c73248c52b9, type: 3}
+  defaultVolume: 0.12

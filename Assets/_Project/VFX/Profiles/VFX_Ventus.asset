@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 954ea4113ee6b8c44a06c387684f6251, type: 3}
+  m_Name: VFX_Ventus
+  m_EditorClassIdentifier: Assembly-CSharp::ElementVFXProfile
+  profileId: Ventus
+  primaryColor: {r: 0.55, g: 2.3, b: 1.65, a: 1}
+  secondaryColor: {r: 1.4, g: 2.8, b: 2.2, a: 1}
+  renderMode: 4
+  particleMesh: {fileID: 0}
+  particleMaterial: {fileID: 0}
+  particleTexture: {fileID: 0}
+  emitLight: 0
+  lightColor: {r: 0.4, g: 1, b: 0.75, a: 1}
+  lightIntensity: 2
+  lightRange: 5
+  flickerLight: 0
+  ambientEffect: 4

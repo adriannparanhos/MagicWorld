@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b9b208a90adbea943b57a3786ee19e8f, type: 3}
+  m_Name: EnemyDarkBolt
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Combat.SpellData
+  spellId: enemy_dark_bolt
+  spellName: Enemy Dark Bolt
+  spellColor: {r: 0.75, g: 0.12, b: 0.48, a: 1}
+  manaCost: 0
+  cooldown: 2.5
+  damage: 12
+  projectileSpeed: 18
+  lifetime: 4
+  castClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+  impactClip: {fileID: 8300000, guid: 945068035d6f84ee2bd2da8e08e7b375, type: 3}
+  volume: 0.8

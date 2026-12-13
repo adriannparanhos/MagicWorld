@@ -1,0 +1,1102 @@
+using System.Collections.Generic;
+using Fusion;
+using MagicWorld.ArcaneLanguage;
+using MagicWorld.Combat;
+using MagicWorld.Core;
+using MagicWorld.Magic.Audio;
+using MagicWorld.Magic.Core;
+using MagicWorld.Magic.Visuals;
+using MagicWorld.Networking;
+using MagicWorld.VoxelWorld;
+using UnityEngine;
+
+namespace MagicWorld.Magic.Execution
+{
+    /// <summary>
+    /// Controlador unificado de Feixes Contínuos Canalizados (Flux) sincronizado em GameMode.Shared:
+    /// - Visual em 2 camadas Flyweight (CoreBeam HDR + OuterBeam elemental pulsante) via MaterialPropertyBlock.
+    /// - Acompanha mira e origem em tempo real + lentidão de ~30% no conjurador enquanto canaliza.
+    /// - 7 Identidades Elementais: Lux (aquecimento até 2.2x), Ignis (rastro de fogo + sulco voxel),
+    ///   Aqua (jato de knockback contínuo), Gravis (raio trator + reduz pulo), Umbra (vínculo curvo drenando HP/MP),
+    ///   Terra (broca sísmica 18m + 2x dano em barreiras) e Ventus (corredor de vendaval desviando projéteis).
+    /// - 6 Trajetórias: Vor (reto), Reverbero (até 3 ricochetes), Spargo (tridente 3 feixes ±14°),
+    ///   Fulgur (zigue-zague + chain até 2 alvos em 8m), Sequor (curva Bézier) e Helix (dupla hélice).
+    /// - Integração com SpellTrap (detona ao varrer), SpellClashSystem (Flux x Flux) e PlayerParryController (Veto/Q espelha o feixe).
+    /// </summary>
+    public sealed class ChanneledBeamController : MonoBehaviour
+    {
+        public const int MaxReverberoBounces = 3;
+        public const float TickInterval = 0.18f;
+
+        private sealed class BeamPairVisual
+        {
+            public LineRenderer core;
+            public LineRenderer outer;
+        }
+
+        private SpellBlueprint _blueprint;
+        private MagicCircleData _circle;
+        private ResolvedElementProfile _profile;
+        private CombatantIdentity _owner;
+        private NetworkMagePlayer _ownerMage;
+        private NetworkCombatant _ownerCombatant;
+        private ModularSpellExecutor _executor;
+        private SpellBlueprint _onHitPayload;
+
+        private Vector3 _origin;
+        private Vector3 _smoothDir;
+        private float _duration;
+        private float _elapsed;
+        private float _tickTimer;
+        private float _firePatchTimer;
+        private float _maxRange;
+        private bool _isOwnerAuthority;
+        private bool _payloadFired;
+
+        // Lux: aquecimento progressivo até 2.2x no mesmo alvo
+        private CombatantIdentity _luxLockedTarget;
+        private float _luxHeatBonus;
+
+        // Umbra: vínculo sombrio grudado no alvo
+        private CombatantIdentity _umbraTetherTarget;
+
+        private readonly List<BeamPairVisual> _beams = new List<BeamPairVisual>();
+        private LineRenderer _helixA;
+        private LineRenderer _helixB;
+        private LineRenderer _chainLine;
+        private BeamPairVisual _geyserBeam;
+        private Transform _geyserBaseRing;
+        private Transform _impactTipRoot;
+        private SpellLoopAudioHandle _loopAudio;
+        private ActiveFluxBeamRecord _clashRecord;
+        private readonly HashSet<int> _subterTickHitIds = new HashSet<int>();
+
+        public int ActiveBeamCount => _beams.Count;
+        public int CurrentReflectCount { get; private set; }
+        public int FirePatchesSpawned { get; private set; }
+        public int TerrainCarvesCount { get; private set; }
+        public int TrapsTriggeredCount { get; private set; }
+        public int SubterVertexCount { get; private set; }
+        public bool HasActiveGeyser => _geyserBeam != null && _geyserBeam.core != null && _geyserBeam.core.enabled;
+        public Vector3 GeyserBasePosition { get; private set; }
+        public MagicElement Element => _circle != null ? _circle.element : MagicElement.None;
+        public SpellTrajectory Trajectory => _circle != null ? _circle.trajectory : SpellTrajectory.Vor;
+
+        public void Initialize(
+            SpellBlueprint bp,
+            MagicCircleData circle,
+            ResolvedElementProfile profile,
+            CombatantIdentity owner,
+            ModularSpellExecutor executor,
+            Vector3 origin,
+            Vector3 initialDir,
+            SpellBlueprint onHitPayload = null)
+        {
+            _blueprint = bp;
+            _circle = circle;
+            _profile = profile;
+            _owner = owner;
+            _executor = executor;
+            _onHitPayload = onHitPayload;
+            _origin = origin;
+            _smoothDir = initialDir.sqrMagnitude > 0.001f ? initialDir.normalized : Vector3.forward;
+
+            if (_owner != null)
+            {
+                _ownerMage = _owner.GetComponent<NetworkMagePlayer>();
+                _ownerCombatant = _owner.GetComponent<NetworkCombatant>();
+            }
+
+            _isOwnerAuthority = CheckIsOwnerAuthority(owner);
+            _duration = ModularSpellExecutor.ComputeFluxDuration(bp, profile);
+            _maxRange = _circle.element == MagicElement.Terra ? 18.0f : (_circle.trajectory == SpellTrajectory.Subter ? 25.0f : 34.0f);
+            _tickTimer = 0.05f;
+
+            BuildBeamVisuals();
+            _loopAudio = SpellAudioLibrary.AttachFluxLoop(gameObject, _profile, 0.65f);
+            SpellCameraFeedback.NotifyFluxChannel(_owner, _duration, _profile != null && _profile.IsFusion);
+
+            _clashRecord = new ActiveFluxBeamRecord
+            {
+                BeamId = gameObject.GetHashCode(),
+                Owner = _owner,
+                PowerLevel = SpellClashSystem.ComputePowerLevel(bp),
+                Origin = _origin,
+                Direction = _smoothDir,
+                MaxRange = _maxRange,
+                BeamColor = _profile != null ? _profile.PrimaryColor : Color.cyan
+            };
+            SpellClashSystem.RegisterFluxBeam(_clashRecord);
+
+            // Executa um frame imediato para já atualizar geometria no frame 0
+            StepChannelFrame(0.016f, allowTick: true);
+        }
+
+        private void OnDestroy()
+        {
+            if (_clashRecord != null) SpellClashSystem.UnregisterFluxBeam(_clashRecord);
+            if (_loopAudio != null) _loopAudio.FadeOutAndStop(0.14f);
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            _elapsed += dt;
+            if (_elapsed >= _duration)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            // Redução de ~30% na velocidade de movimento do conjurador enquanto canaliza (HasStateAuthority)
+            if (_isOwnerAuthority && _ownerMage != null && _circle.location == CastLocation.Locus)
+            {
+                _ownerMage.RequestApplyControlDebuff(slowMoveMult: 0.70f, slowJumpMult: 1.0f, slowDuration: 0.25f);
+            }
+
+            _tickTimer -= dt;
+            bool doTick = _tickTimer <= 0f;
+            if (doTick) _tickTimer = TickInterval;
+
+            StepChannelFrame(dt, doTick);
+        }
+
+        private void StepChannelFrame(float dt, bool allowTick)
+        {
+            // Atualiza origem e mira em tempo real
+            if (_ownerMage != null && _circle.location == CastLocation.Locus)
+            {
+                Vector3 targetDir = (_ownerMage.PlayerCamera != null && _ownerMage.PlayerCamera.enabled)
+                    ? _ownerMage.PlayerCamera.transform.forward
+                    : (Quaternion.Euler(_ownerMage.NetworkPitch, _ownerMage.NetworkYaw, 0f) * Vector3.forward);
+                _smoothDir = Vector3.Slerp(_smoothDir, targetDir.normalized, Mathf.Clamp01(dt * 18f)).normalized;
+                _origin = _ownerMage.SpellSpawnPoint != null
+                    ? _ownerMage.SpellSpawnPoint.position + _smoothDir * 0.22f
+                    : _owner.transform.position + Vector3.up * 1.45f + _smoothDir * 0.8f;
+            }
+
+            float widthFade = 1f;
+            if (_elapsed < 0.14f) widthFade = Mathf.Lerp(0.4f, 1.25f, _elapsed / 0.14f);
+            else if (_elapsed > _duration - 0.25f) widthFade = Mathf.Clamp01((_duration - _elapsed) / 0.25f);
+            float pulse = (1.0f + Mathf.Sin(Time.time * 26f) * 0.12f) * widthFade;
+
+            CurrentReflectCount = 0;
+
+            // Subter + Flux: Fissura rasteira acompanhando o relevo do VoxelWorld + Gêiser vertical contínuo na ponta!
+            if (_circle.trajectory == SpellTrajectory.Subter)
+            {
+                EvaluateSubterFissureAndGeyser(_beams[0], pulse, widthFade, allowTick);
+                return;
+            }
+
+            // Spargo (Feixe Prisma): 3 feixes simultâneos em leque (-14°, 0°, +14°)
+            if (_circle.trajectory == SpellTrajectory.Spargo && _beams.Count >= 3)
+            {
+                float[] angles = { -14f, 0f, 14f };
+                Vector3 lastTip = _origin + _smoothDir * _maxRange;
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector3 bDir = Quaternion.AngleAxis(angles[i], Vector3.up) * _smoothDir;
+                    Vector3 end = EvaluateSingleRayBeam(_beams[i], _origin, bDir, pulse * (i == 1 ? 0.9f : 0.72f), allowTick, dmgMult: 0.48f, checkClash: i == 1);
+                    if (i == 1) lastTip = end;
+                }
+                UpdateImpactTip(lastTip);
+                return;
+            }
+
+            // Umbra: Vínculo Sombrio curvo se já estiver grudado em um alvo válido
+            if (_circle.element == MagicElement.Umbra && TryUpdateUmbraTether(_beams[0], pulse, allowTick))
+                return;
+
+            // Sequor: Feixe Curvo (Bézier quadrática dobrando até o inimigo mais próximo no cone)
+            if (_circle.trajectory == SpellTrajectory.Sequor && TryUpdateSequorCurvedBeam(_beams[0], pulse, allowTick))
+                return;
+
+            // Reverbero: Laser Ricochete (até 3 reflexões via Vector3.Reflect)
+            if (_circle.trajectory == SpellTrajectory.Reverbero)
+            {
+                Vector3 finalEnd = EvaluateReverberoBeam(_beams[0], _origin, _smoothDir, pulse, allowTick);
+                UpdateImpactTip(finalEnd);
+                return;
+            }
+
+            // Fulgur: Corrente Elétrica em zigue-zague + Chain para até 2 alvos próximos (8m)
+            if (_circle.trajectory == SpellTrajectory.Fulgur)
+            {
+                Vector3 end = EvaluateFulgurChainBeam(_beams[0], _origin, _smoothDir, pulse, allowTick);
+                UpdateImpactTip(end);
+                return;
+            }
+
+            // Vor / Helix (e demais): feixe direto (+ dupla hélice visual + SphereCast mais largo em Helix)
+            Vector3 tip = EvaluateSingleRayBeam(_beams[0], _origin, _smoothDir, pulse, allowTick, dmgMult: 1.0f, checkClash: true);
+            if (_circle.trajectory == SpellTrajectory.Helix)
+                UpdateHelixSpirals(_origin, tip, pulse);
+            UpdateImpactTip(tip);
+        }
+
+        // ==================== SUBTER + FLUX: FISSURA RASTEIRA + GÊISER VERTICAL ====================
+
+        private void EvaluateSubterFissureAndGeyser(BeamPairVisual pair, float pulse, float widthFade, bool allowTick)
+        {
+            const int surfaceSamples = 20; // 20 segmentos + entrada = 21-22 vértices acompanhando o relevo
+            const float geyserHeight = 9.0f;
+
+            Vector3 casterPos = _owner != null ? _owner.transform.position : _origin;
+            Vector3 flatFwd = new Vector3(_smoothDir.x, 0f, _smoothDir.z);
+            if (flatFwd.sqrMagnitude < 0.001f) flatFwd = Vector3.forward;
+            flatFwd.Normalize();
+
+            // 1) Ponto de destino na superfície (Raycast da câmera/origem limitado a _maxRange = 25m)
+            Vector3 aimRayOrigin = (_ownerMage != null && _ownerMage.PlayerCamera != null && _ownerMage.PlayerCamera.enabled)
+                ? _ownerMage.PlayerCamera.transform.position
+                : _origin;
+            Vector3 rawTip = casterPos + flatFwd * Mathf.Min(16f, _maxRange);
+            if (Physics.Raycast(aimRayOrigin, _smoothDir, out RaycastHit aimHit, _maxRange, ~0, QueryTriggerInteraction.Ignore))
+            {
+                rawTip = aimHit.point;
+            }
+            Vector3 horizDelta = new Vector3(rawTip.x - casterPos.x, 0f, rawTip.z - casterPos.z);
+            if (horizDelta.magnitude > _maxRange)
+            {
+                horizDelta = horizDelta.normalized * _maxRange;
+                rawTip = new Vector3(casterPos.x + horizDelta.x, rawTip.y, casterPos.z + horizDelta.z);
+            }
+            else if (horizDelta.magnitude < 2.2f)
+            {
+                rawTip = casterPos + flatFwd * 4.5f;
+            }
+
+            Vector3 groundStart = SampleTerrainSurface(casterPos + flatFwd * 1.25f);
+            Vector3 groundEnd = SampleTerrainSurface(rawTip);
+            GeyserBasePosition = groundEnd;
+
+            // 2) Amostragem de relevo (Surface Hugging com +0.12f para evitar z-fighting)
+            bool includeStaffDive = _circle.location == CastLocation.Locus;
+            int totalPts = surfaceSamples + (includeStaffDive ? 2 : 1);
+            Vector3[] fissurePts = new Vector3[totalPts];
+            int writeIdx = 0;
+            if (includeStaffDive)
+                fissurePts[writeIdx++] = _origin;
+
+            for (int i = 0; i <= surfaceSamples; i++)
+            {
+                float t = i / (float)surfaceSamples;
+                Vector3 sampleXZ = Vector3.Lerp(groundStart, groundEnd, t);
+                fissurePts[writeIdx++] = SampleTerrainSurface(sampleXZ) + Vector3.up * 0.12f;
+            }
+
+            SubterVertexCount = fissurePts.Length;
+            SetBeamPoints(pair, fissurePts, pulse * 0.85f);
+
+            // 3) Gêiser / Pilar vertical contínuo na ponta (9.0m de altura, 2 camadas + anel na base)
+            Vector3 geyserBottom = groundEnd + Vector3.up * 0.08f;
+            Vector3 geyserTop = groundEnd + Vector3.up * geyserHeight;
+            if (_geyserBeam != null)
+            {
+                float gOuterW = 1.35f * pulse;
+                float gCoreW = gOuterW * 0.42f;
+                _geyserBeam.core.positionCount = 2;
+                _geyserBeam.core.SetPosition(0, geyserBottom);
+                _geyserBeam.core.SetPosition(1, geyserTop);
+                _geyserBeam.core.startWidth = gCoreW;
+                _geyserBeam.core.endWidth = gCoreW * 0.65f;
+
+                _geyserBeam.outer.positionCount = 2;
+                _geyserBeam.outer.SetPosition(0, geyserBottom);
+                _geyserBeam.outer.SetPosition(1, geyserTop);
+                _geyserBeam.outer.startWidth = gOuterW;
+                _geyserBeam.outer.endWidth = gOuterW * 0.72f;
+            }
+
+            if (_geyserBaseRing != null)
+            {
+                _geyserBaseRing.position = groundEnd + Vector3.up * 0.14f;
+                _geyserBaseRing.Rotate(0f, 180f * Time.deltaTime, 0f, Space.Self);
+                _geyserBaseRing.localScale = Vector3.one * Mathf.Max(0.01f, widthFade);
+            }
+            UpdateImpactTip(groundEnd + Vector3.up * 0.25f);
+
+            // 4) Dano, Física Elemental e Armadilhas (apenas no dono)
+            if (!allowTick) return;
+            _subterTickHitIds.Clear();
+
+            // 4a. Varredura ao longo da fissura rasteira (~40% do dano normal + detonação de SpellTrap)
+            for (int i = includeStaffDive ? 1 : 0; i < fissurePts.Length - 1; i += 2)
+            {
+                Vector3 pt = fissurePts[i];
+                Collider[] hits = Physics.OverlapSphere(pt, 1.25f, ~0, QueryTriggerInteraction.Collide);
+                for (int h = 0; h < hits.Length; h++)
+                {
+                    SpellTrap trap = hits[h].GetComponentInParent<SpellTrap>();
+                    if (trap != null && trap.IsArmed)
+                    {
+                        TrapsTriggeredCount++;
+                        trap.TriggerTrap(pt);
+                        continue;
+                    }
+
+                    if (!_isOwnerAuthority) continue;
+                    CombatantIdentity target = hits[h].GetComponentInParent<CombatantIdentity>();
+                    if (target == null || target == _owner) continue;
+                    if (!_subterTickHitIds.Add(target.gameObject.GetHashCode())) continue;
+
+                    DealBeamDamageToTarget(target, ComputeElementalTickDamage(target, 0.40f), pt);
+                    if (_circle.element == MagicElement.Ignis)
+                    {
+                        NetworkCombatant nc = target.GetComponent<NetworkCombatant>();
+                        if (nc != null) nc.RequestApplyBurn(4.5f, 1.5f, GetOwnerPlayerRef(), _owner != null ? _owner.PlayerId : "SubterIgnis");
+                    }
+                }
+            }
+
+            // 4b. Gêiser vertical na ponta (100% dano + knock-up vertical contínuo + identidade elemental completa)
+            Collider[] geyserHits = Physics.OverlapCapsule(geyserBottom, geyserTop, 1.75f, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < geyserHits.Length; i++)
+            {
+                SpellTrap trap = geyserHits[i].GetComponentInParent<SpellTrap>();
+                if (trap != null && trap.IsArmed)
+                {
+                    TrapsTriggeredCount++;
+                    trap.TriggerTrap(groundEnd);
+                    continue;
+                }
+
+                if (!_isOwnerAuthority) continue;
+                CombatantIdentity target = geyserHits[i].GetComponentInParent<CombatantIdentity>();
+                if (target == null || target == _owner) continue;
+                if (!_subterTickHitIds.Add(target.gameObject.GetHashCode())) continue;
+
+                DealBeamDamageToTarget(target, ComputeElementalTickDamage(target, 1.0f), target.transform.position + Vector3.up);
+                ApplyElementalHitDebuffs(target, Vector3.up);
+
+                // Leve knock-up vertical contínuo no gêiser (ou puxão para o centro em Gravis)
+                Vector3 geyserForce = _circle.element == MagicElement.Gravis
+                    ? ((groundEnd - target.transform.position).normalized * 7.5f + Vector3.up * 2.0f)
+                    : (Vector3.up * (_circle.element == MagicElement.Aqua ? 9.5f : 6.5f));
+                NetworkMagePlayer tm = target.GetComponent<NetworkMagePlayer>();
+                if (tm != null) tm.RequestApplyExternalPull(geyserForce);
+                PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
+                if (imp != null) imp.AddImpulse(geyserForce);
+            }
+
+            // Efeitos de terreno na ponta do gêiser
+            if (_circle.element == MagicElement.Ignis)
+            {
+                _firePatchTimer -= TickInterval;
+                if (_firePatchTimer <= 0f)
+                {
+                    _firePatchTimer = 0.28f;
+                    SpawnIgnisGroundFirePatch(groundEnd);
+                }
+                if (_isOwnerAuthority) CarveTerrain(groundEnd, radius: 1.55f);
+            }
+            else if (_circle.element == MagicElement.Terra && _isOwnerAuthority)
+            {
+                CarveTerrain(groundEnd, radius: 2.1f);
+            }
+        }
+
+        private static Vector3 SampleTerrainSurface(Vector3 pos)
+        {
+            Vector3 probe = new Vector3(pos.x, pos.y + 18f, pos.z);
+            RaycastHit[] hits = Physics.RaycastAll(probe, Vector3.down, 48f, ~0, QueryTriggerInteraction.Ignore);
+            float bestY = float.MinValue;
+            Vector3 bestPt = pos;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].collider.GetComponentInParent<CombatantIdentity>() != null) continue;
+                if (hits[i].point.y > bestY)
+                {
+                    bestY = hits[i].point.y;
+                    bestPt = hits[i].point;
+                    found = true;
+                }
+            }
+            return found ? bestPt : pos;
+        }
+
+        private Vector3 EvaluateSingleRayBeam(BeamPairVisual pair, Vector3 start, Vector3 dir, float pulse, bool allowTick, float dmgMult, bool checkClash)
+        {
+            Vector3 endPos = start + dir * _maxRange;
+            RaycastHit mainHit = default;
+            bool hitAnything = false;
+
+            // Disputa de Feixes (Flux x Flux)
+            if (checkClash && _clashRecord != null)
+            {
+                _clashRecord.Origin = start;
+                _clashRecord.Direction = dir;
+                if (SpellClashSystem.TryResolveBeamStruggle(_clashRecord, Time.deltaTime, out Vector3 clashPt))
+                {
+                    SetBeamPoints(pair, new[] { start, clashPt }, pulse);
+                    return clashPt;
+                }
+            }
+
+            float castRadius = _circle.trajectory == SpellTrajectory.Helix ? 0.72f : 0.24f;
+            ScanTrapsAndProjectilesAlongSegment(start, dir, _maxRange);
+
+            if (Physics.SphereCast(start, castRadius, dir, out RaycastHit hit, _maxRange, ~0, QueryTriggerInteraction.Ignore))
+            {
+                CombatantIdentity cid = hit.collider.GetComponentInParent<CombatantIdentity>();
+                if (cid != _owner)
+                {
+                    endPos = hit.point;
+                    mainHit = hit;
+                    hitAnything = true;
+                }
+            }
+
+            // Verifica Parry com Veto (Q): se inimigo atingido está em janela de parry, espelha o feixe!
+            if (hitAnything && TryHandleParryMirror(pair, start, mainHit, pulse, allowTick, dmgMult))
+                return endPos;
+
+            SetBeamPoints(pair, new[] { start, endPos }, pulse);
+
+            if (allowTick && hitAnything)
+                ApplyBeamHitEffects(mainHit, dir, dmgMult);
+
+            return endPos;
+        }
+
+        private Vector3 EvaluateReverberoBeam(BeamPairVisual pair, Vector3 start, Vector3 dir, float pulse, bool allowTick)
+        {
+            List<Vector3> pts = new List<Vector3>(MaxReverberoBounces + 2) { start };
+            Vector3 curOrigin = start;
+            Vector3 curDir = dir;
+            float remainingRange = _maxRange;
+            int bounces = 0;
+
+            for (int seg = 0; seg <= MaxReverberoBounces; seg++)
+            {
+                ScanTrapsAndProjectilesAlongSegment(curOrigin, curDir, remainingRange);
+
+                if (Physics.Raycast(curOrigin, curDir, out RaycastHit hit, remainingRange, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    CombatantIdentity cid = hit.collider.GetComponentInParent<CombatantIdentity>();
+                    if (cid == _owner)
+                    {
+                        curOrigin = hit.point + curDir * 0.35f;
+                        continue;
+                    }
+
+                    pts.Add(hit.point);
+                    if (allowTick) ApplyBeamHitEffects(hit, curDir, seg == 0 ? 0.90f : 0.72f);
+
+                    // Se acertou um jogador, não reflete nele (exceto se ele der Parry Veto)
+                    if (cid != null) break;
+
+                    if (seg < MaxReverberoBounces)
+                    {
+                        bounces++;
+                        curDir = Vector3.Reflect(curDir, hit.normal).normalized;
+                        curOrigin = hit.point + hit.normal * 0.12f;
+                        remainingRange = Mathf.Max(6f, remainingRange * 0.72f);
+                    }
+                }
+                else
+                {
+                    pts.Add(curOrigin + curDir * remainingRange);
+                    break;
+                }
+            }
+
+            CurrentReflectCount = bounces;
+            SetBeamPoints(pair, pts.ToArray(), pulse);
+            return pts[pts.Count - 1];
+        }
+
+        private Vector3 EvaluateFulgurChainBeam(BeamPairVisual pair, Vector3 start, Vector3 dir, float pulse, bool allowTick)
+        {
+            Vector3 end = start + dir * _maxRange;
+            CombatantIdentity primaryTarget = null;
+            RaycastHit primaryHit = default;
+            bool hitAny = false;
+
+            ScanTrapsAndProjectilesAlongSegment(start, dir, _maxRange);
+            if (Physics.SphereCast(start, 0.35f, dir, out RaycastHit hit, _maxRange, ~0, QueryTriggerInteraction.Ignore))
+            {
+                CombatantIdentity cid = hit.collider.GetComponentInParent<CombatantIdentity>();
+                if (cid != _owner)
+                {
+                    end = hit.point;
+                    primaryTarget = cid;
+                    primaryHit = hit;
+                    hitAny = true;
+                }
+            }
+
+            // Deslocamento procedural em zigue-zague entre segmentos
+            const int segs = 10;
+            Vector3[] jagged = new Vector3[segs + 1];
+            Vector3 right = Vector3.Cross(Vector3.up, dir);
+            if (right.sqrMagnitude < 0.001f) right = Vector3.right;
+            right.Normalize();
+            Vector3 up = Vector3.Cross(dir, right).normalized;
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                Vector3 p = Vector3.Lerp(start, end, t);
+                if (i > 0 && i < segs)
+                {
+                    float jitterX = Mathf.Sin(Time.time * 48f + i * 3.1f) * 0.55f;
+                    float jitterY = Mathf.Cos(Time.time * 42f + i * 2.3f) * 0.35f;
+                    p += right * jitterX + up * jitterY;
+                }
+                jagged[i] = p;
+            }
+            SetBeamPoints(pair, jagged, pulse);
+
+            if (allowTick && hitAny)
+                ApplyBeamHitEffects(primaryHit, dir, 0.90f);
+
+            // Chain automático para até 2 alvos próximos em 8m (jogadores ou sentinelas)
+            if (_chainLine != null)
+            {
+                List<Vector3> chainPts = new List<Vector3>();
+                if (primaryTarget != null)
+                {
+                    Vector3 anchor = primaryTarget.transform.position + Vector3.up * 1.0f;
+                    int chained = 0;
+                    Collider[] near = Physics.OverlapSphere(anchor, 8.0f);
+                    for (int i = 0; i < near.Length && chained < 2; i++)
+                    {
+                        CombatantIdentity next = near[i].GetComponentInParent<CombatantIdentity>();
+                        if (next == null || next == _owner || next == primaryTarget) continue;
+                        Vector3 nextPt = next.transform.position + Vector3.up * 1.0f;
+                        chainPts.Add(anchor);
+                        chainPts.Add(nextPt);
+                        if (allowTick && _isOwnerAuthority)
+                            DealBeamDamageToTarget(next, (_profile != null ? _profile.BaseDamage : 22f) * 0.16f, nextPt);
+                        chained++;
+                    }
+                }
+                _chainLine.enabled = chainPts.Count >= 2;
+                if (chainPts.Count >= 2)
+                {
+                    _chainLine.positionCount = chainPts.Count;
+                    _chainLine.SetPositions(chainPts.ToArray());
+                }
+            }
+
+            return end;
+        }
+
+        private bool TryUpdateSequorCurvedBeam(BeamPairVisual pair, float pulse, bool allowTick)
+        {
+            CombatantIdentity target = FindEnemyInAimCone(_origin, _smoothDir, _maxRange, 40f);
+            if (target == null) return false;
+
+            Vector3 targetPt = target.transform.position + Vector3.up * 1.05f;
+            float dist = Vector3.Distance(_origin, targetPt);
+            Vector3 controlPt = _origin + _smoothDir * (dist * 0.52f);
+
+            const int samples = 14;
+            Vector3[] curvePts = new Vector3[samples];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)(samples - 1);
+                float inv = 1f - t;
+                curvePts[i] = inv * inv * _origin + 2f * inv * t * controlPt + t * t * targetPt;
+            }
+            SetBeamPoints(pair, curvePts, pulse);
+            UpdateImpactTip(targetPt);
+
+            if (allowTick && _isOwnerAuthority)
+            {
+                DealBeamDamageToTarget(target, ComputeElementalTickDamage(target, 0.90f), targetPt);
+                ApplyElementalHitDebuffs(target, (targetPt - _origin).normalized);
+            }
+            return true;
+        }
+
+        private bool TryUpdateUmbraTether(BeamPairVisual pair, float pulse, bool allowTick)
+        {
+            if (_umbraTetherTarget == null)
+                _umbraTetherTarget = FindEnemyInAimCone(_origin, _smoothDir, 22f, 26f);
+
+            if (_umbraTetherTarget == null || !_umbraTetherTarget.gameObject.activeInHierarchy)
+                return false;
+
+            Vector3 targetPt = _umbraTetherTarget.transform.position + Vector3.up * 1.05f;
+            float dist = Vector3.Distance(_origin, targetPt);
+            if (dist > 24f)
+            {
+                _umbraTetherTarget = null;
+                return false;
+            }
+
+            // Verifica linha de visão (quebra se o inimigo se esconder atrás de parede)
+            if (Physics.Raycast(_origin, (targetPt - _origin).normalized, out RaycastHit losHit, dist - 0.5f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                CombatantIdentity blocking = losHit.collider.GetComponentInParent<CombatantIdentity>();
+                if (blocking != _owner && blocking != _umbraTetherTarget)
+                {
+                    _umbraTetherTarget = null;
+                    return false;
+                }
+            }
+
+            // Curva suave do vínculo sombrio
+            Vector3 mid = (_origin + targetPt) * 0.5f + Vector3.up * 1.1f;
+            const int samples = 12;
+            Vector3[] pts = new Vector3[samples];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)(samples - 1);
+                float inv = 1f - t;
+                pts[i] = inv * inv * _origin + 2f * inv * t * mid + t * t * targetPt;
+            }
+            SetBeamPoints(pair, pts, pulse);
+            UpdateImpactTip(targetPt);
+
+            if (allowTick && _isOwnerAuthority)
+            {
+                float drainDmg = (_profile != null ? _profile.BaseDamage : 22f) * 0.20f;
+                DealBeamDamageToTarget(_umbraTetherTarget, drainDmg, targetPt);
+                // Drena HP e MP continuamente para o conjurador!
+                if (_ownerCombatant != null)
+                {
+                    _ownerCombatant.HealOnHost(drainDmg * 0.55f);
+                    _ownerCombatant.RestoreManaOnHost(4.5f);
+                }
+                NetworkCombatant targetNc = _umbraTetherTarget.GetComponent<NetworkCombatant>();
+                if (targetNc != null) targetNc.RequestApplyMpRegenDamp(1.5f);
+            }
+            return true;
+        }
+
+        private bool TryHandleParryMirror(BeamPairVisual pair, Vector3 start, RaycastHit hit, float pulse, bool allowTick, float dmgMult)
+        {
+            PlayerParryController enemyParry = hit.collider.GetComponentInParent<PlayerParryController>();
+            if (enemyParry == null || !enemyParry.IsDeflectingBeams) return false;
+
+            enemyParry.NotifyBeamDeflected();
+            NetworkMagePlayer enemyMage = enemyParry.GetComponent<NetworkMagePlayer>();
+            Vector3 mirrorDir = (enemyMage != null && enemyMage.PlayerCamera != null)
+                ? enemyMage.PlayerCamera.transform.forward
+                : enemyParry.transform.forward;
+            Vector3 mirrorEnd = hit.point + mirrorDir * 22f;
+
+            if (Physics.Raycast(hit.point + mirrorDir * 0.6f, mirrorDir, out RaycastHit mirrorHit, 22f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                mirrorEnd = mirrorHit.point;
+                if (allowTick && _isOwnerAuthority)
+                {
+                    CombatantIdentity reflectedTarget = mirrorHit.collider.GetComponentInParent<CombatantIdentity>();
+                    if (reflectedTarget != null)
+                        DealBeamDamageToTarget(reflectedTarget, (_profile != null ? _profile.BaseDamage : 24f) * 0.26f * dmgMult, mirrorHit.point);
+                }
+            }
+
+            SetBeamPoints(pair, new[] { start, hit.point, mirrorEnd }, pulse);
+            return true;
+        }
+
+        // ==================== IDENTIDADE ELEMENTAL NO IMPACTO ====================
+
+        private void ApplyBeamHitEffects(RaycastHit hit, Vector3 beamDir, float dmgMult)
+        {
+            CombatantIdentity target = hit.collider.GetComponentInParent<CombatantIdentity>();
+
+            // OnHitTrigger (Estilo Noita) dispara no primeiro impacto do feixe
+            if (!_payloadFired && _onHitPayload != null && !_onHitPayload.IsEmpty && _executor != null)
+            {
+                _payloadFired = true;
+                _executor.ExecuteResolvedSpell(_onHitPayload, _owner, hit.point, beamDir, hit.point, 77);
+            }
+
+            if (target != null && target != _owner)
+            {
+                if (_isOwnerAuthority)
+                {
+                    float dmg = ComputeElementalTickDamage(target, dmgMult);
+                    DealBeamDamageToTarget(target, dmg, hit.point);
+                    ApplyElementalHitDebuffs(target, beamDir);
+                }
+                SpellVisualAssembler.SpawnEnemyHitSparks(_profile, hit.point);
+                return;
+            }
+
+            // Terra: dano dobrado contra barreiras físicas (Quadra / Custos) + alta taxa de escavação no VoxelWorld
+            if (_circle.element == MagicElement.Terra)
+            {
+                if (_isOwnerAuthority)
+                {
+                    QuadraZoneBehaviour qz = hit.collider.GetComponentInParent<QuadraZoneBehaviour>();
+                    SpellSentinel ss = hit.collider.GetComponentInParent<SpellSentinel>();
+                    if (qz != null && _elapsed > 0.8f) Destroy(qz.gameObject);
+                    if (ss != null && ss.Owner != _owner && _elapsed > 0.8f) Destroy(ss.gameObject);
+                    CarveTerrain(hit.point, radius: 2.15f);
+                }
+                return;
+            }
+
+            // Ignis: rastro temporário de chamas no solo + sulco contínuo no VoxelWorld
+            if (_circle.element == MagicElement.Ignis)
+            {
+                _firePatchTimer -= TickInterval;
+                if (_firePatchTimer <= 0f)
+                {
+                    _firePatchTimer = 0.28f;
+                    SpawnIgnisGroundFirePatch(hit.point);
+                }
+                if (_isOwnerAuthority)
+                    CarveTerrain(hit.point, radius: 1.45f);
+            }
+            else if (_isOwnerAuthority && _profile != null && _profile.VoxelExplosionRadius >= 2.2f)
+            {
+                CarveTerrain(hit.point, radius: 1.15f);
+            }
+        }
+
+        private float ComputeElementalTickDamage(CombatantIdentity target, float dmgMult)
+        {
+            float baseTick = (_profile != null ? _profile.BaseDamage : 24f) * 0.24f * dmgMult;
+            if (_circle.element == MagicElement.Lux)
+            {
+                // Lux: escala progressivamente até 2.2x enquanto cravado no mesmo alvo (derrete Orbis!)
+                if (_luxLockedTarget == target)
+                    _luxHeatBonus = Mathf.Min(1.2f, _luxHeatBonus + 0.15f);
+                else
+                {
+                    _luxLockedTarget = target;
+                    _luxHeatBonus = 0f;
+                }
+                return baseTick * (1.0f + _luxHeatBonus);
+            }
+            return baseTick;
+        }
+
+        private void ApplyElementalHitDebuffs(CombatantIdentity target, Vector3 beamDir)
+        {
+            NetworkMagePlayer tm = target.GetComponent<NetworkMagePlayer>();
+            NetworkCombatant nc = target.GetComponent<NetworkCombatant>();
+            PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
+
+            switch (_circle.element)
+            {
+                case MagicElement.Aqua:
+                    // Jato de alta pressão: knockback contínuo forte
+                    Vector3 push = beamDir.normalized * 12.5f + Vector3.up * 2.5f;
+                    if (tm != null) tm.RequestApplyExternalPull(push);
+                    if (imp != null) imp.AddImpulse(push);
+                    break;
+
+                case MagicElement.Gravis:
+                    // Raio Trator: puxa continuamente na direção do conjurador + reduz pulo
+                    Vector3 pull = -beamDir.normalized * 9.5f;
+                    if (tm != null)
+                    {
+                        tm.RequestApplyExternalPull(pull);
+                        tm.RequestApplyControlDebuff(0.85f, 0.32f, 0.6f);
+                    }
+                    if (imp != null) imp.AddImpulse(pull);
+                    break;
+
+                case MagicElement.Ignis:
+                    if (nc != null) nc.RequestApplyBurn(7.5f, 2.2f, GetOwnerPlayerRef(), _owner != null ? _owner.PlayerId : "IgnisFlux");
+                    break;
+
+                case MagicElement.Ventus:
+                    Vector3 gust = beamDir.normalized * 8.5f + Vector3.up * 2.0f;
+                    if (tm != null) tm.RequestApplyExternalPull(gust);
+                    if (imp != null) imp.AddImpulse(gust);
+                    break;
+            }
+        }
+
+        private void ScanTrapsAndProjectilesAlongSegment(Vector3 start, Vector3 dir, float range)
+        {
+            RaycastHit[] hits = Physics.SphereCastAll(start, 0.75f, dir, range, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                // Detona qualquer SpellTrap varrida pelo feixe!
+                SpellTrap trap = hits[i].collider.GetComponentInParent<SpellTrap>();
+                if (trap != null && trap.IsArmed)
+                {
+                    TrapsTriggeredCount++;
+                    trap.TriggerTrap(hits[i].point);
+                    continue;
+                }
+
+                // Ventus desvia projéteis inimigos; Gravis puxa projéteis próximos
+                if (_circle.element == MagicElement.Ventus || _circle.element == MagicElement.Gravis)
+                {
+                    IClashableProjectile proj = hits[i].collider.GetComponentInParent<IClashableProjectile>();
+                    if (proj != null && proj.IsClashActive && proj.OwnerIdentity != _owner)
+                    {
+                        Vector3 forceDir = _circle.element == MagicElement.Ventus
+                            ? Vector3.Cross(Vector3.up, dir).normalized + dir * 0.5f
+                            : -dir;
+                        if (proj is SpellProjectile sp) sp.DeflectOutward(forceDir);
+                        else if (proj is ModularProjectileDriver mp) mp.DeflectOutward(forceDir);
+                    }
+                }
+            }
+        }
+
+        private void SpawnIgnisGroundFirePatch(Vector3 pos)
+        {
+            FirePatchesSpawned++;
+            GameObject patch = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            patch.name = "IgnisFluxFirePatch";
+            Collider c = patch.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+            patch.transform.position = pos + Vector3.up * 0.08f;
+            patch.transform.localScale = new Vector3(1.8f, 0.08f, 1.8f);
+            Renderer r = patch.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+                SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
+                SpellElementFlyweight.ApplyColorWithPropertyBlock(r, fw.PrimaryColor, fw.HdrCoreColor);
+            }
+            Destroy(patch, 2.5f);
+        }
+
+        private void CarveTerrain(Vector3 pos, float radius)
+        {
+            TerrainCarvesCount++;
+            if (VoxelNetworkManager.Instance != null && VoxelNetworkManager.Instance.Object != null && VoxelNetworkManager.Instance.Object.IsValid)
+                VoxelNetworkManager.Instance.RequestExplodeRadius(pos, radius, 0.25f);
+            else
+                VoxelWorldManager.Instance?.ExplodeRadius(pos, radius, 0.25f);
+        }
+
+        // ==================== VISUAIS FLYWEIGHT (2 CAMADAS) ====================
+
+        private void BuildBeamVisuals()
+        {
+            int count = _circle.trajectory == SpellTrajectory.Spargo ? 3 : 1;
+            for (int i = 0; i < count; i++)
+                _beams.Add(CreateBeamPair($"Beam_{i}"));
+
+            if (_circle.trajectory == SpellTrajectory.Helix)
+            {
+                _helixA = CreateAuxiliaryLine("HelixStrandA", 0.14f);
+                _helixB = CreateAuxiliaryLine("HelixStrandB", 0.14f);
+            }
+            else if (_circle.trajectory == SpellTrajectory.Fulgur)
+            {
+                _chainLine = CreateAuxiliaryLine("FulgurChainArc", 0.16f);
+                _chainLine.enabled = false;
+            }
+            else if (_circle.trajectory == SpellTrajectory.Subter)
+            {
+                _geyserBeam = CreateBeamPair("SubterGeyser");
+                GameObject ringGo = new GameObject("SubterGeyserBaseRing");
+                ringGo.transform.SetParent(transform, false);
+                _geyserBaseRing = ringGo.transform;
+                LineRenderer rLr = CreateAuxiliaryLine("GeyserRingLine", 0.18f);
+                rLr.transform.SetParent(_geyserBaseRing, false);
+                rLr.useWorldSpace = false;
+                rLr.loop = true;
+                const int segs = 28;
+                rLr.positionCount = segs;
+                for (int i = 0; i < segs; i++)
+                {
+                    float a = (i / (float)segs) * Mathf.PI * 2f;
+                    rLr.SetPosition(i, new Vector3(Mathf.Cos(a) * 1.85f, 0f, Mathf.Sin(a) * 1.85f));
+                }
+            }
+
+            // Ponta de impacto com partículas
+            GameObject tip = new GameObject("BeamImpactTip");
+            tip.transform.SetParent(transform, false);
+            _impactTipRoot = tip.transform;
+
+            GameObject psGo = new GameObject("TipSparks");
+            psGo.transform.SetParent(_impactTipRoot, false);
+            ParticleSystem ps = psGo.AddComponent<ParticleSystem>();
+            SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
+            var main = ps.main;
+            main.startLifetime = 0.35f;
+            main.startSpeed = 5.5f;
+            main.startSize = 0.18f;
+            main.startColor = fw.PrimaryColor;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var em = ps.emission;
+            em.rateOverTime = 30f;
+            ParticleSystemRenderer psr = psGo.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+                SpellElementFlyweight.ApplyColorWithPropertyBlock(psr, fw.PrimaryColor, fw.HdrCoreColor);
+            }
+        }
+
+        private BeamPairVisual CreateBeamPair(string name)
+        {
+            SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
+            Material sharedAdd = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+
+            GameObject coreGo = new GameObject($"{name}_Core");
+            coreGo.transform.SetParent(transform, false);
+            LineRenderer core = coreGo.AddComponent<LineRenderer>();
+            core.useWorldSpace = true;
+            core.numCapVertices = 0;
+            core.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            core.sharedMaterial = sharedAdd;
+            Color hdrWhite = new Color(
+                Mathf.Clamp(Mathf.Lerp(fw.PrimaryColor.r, 1f, 0.80f) * 2.3f, 0f, 2.4f),
+                Mathf.Clamp(Mathf.Lerp(fw.PrimaryColor.g, 1f, 0.80f) * 2.3f, 0f, 2.4f),
+                Mathf.Clamp(Mathf.Lerp(fw.PrimaryColor.b, 1f, 0.80f) * 2.3f, 0f, 2.4f),
+                1f);
+            core.startColor = hdrWhite;
+            core.endColor = hdrWhite;
+            SpellElementFlyweight.ApplyColorWithPropertyBlock(core, hdrWhite, hdrWhite);
+
+            GameObject outerGo = new GameObject($"{name}_Outer");
+            outerGo.transform.SetParent(transform, false);
+            LineRenderer outer = outerGo.AddComponent<LineRenderer>();
+            outer.useWorldSpace = true;
+            outer.numCapVertices = 0;
+            outer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            outer.sharedMaterial = sharedAdd;
+            Color aura = new Color(fw.PrimaryColor.r, fw.PrimaryColor.g, fw.PrimaryColor.b, 0.58f);
+            outer.startColor = aura;
+            outer.endColor = aura;
+            SpellElementFlyweight.ApplyColorWithPropertyBlock(outer, aura, fw.HdrOuterColor);
+
+            return new BeamPairVisual { core = core, outer = outer };
+        }
+
+        private LineRenderer CreateAuxiliaryLine(string name, float width)
+        {
+            SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            LineRenderer lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true;
+            lr.numCapVertices = 0;
+            lr.startWidth = width;
+            lr.endWidth = width;
+            lr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+            lr.startColor = fw.PrimaryColor;
+            lr.endColor = fw.HdrCoreColor;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            SpellElementFlyweight.ApplyColorWithPropertyBlock(lr, fw.PrimaryColor, fw.HdrCoreColor);
+            return lr;
+        }
+
+        private void SetBeamPoints(BeamPairVisual pair, Vector3[] pts, float pulse)
+        {
+            float outerW = 0.58f * pulse;
+            float coreW = outerW * 0.40f;
+
+            pair.core.positionCount = pts.Length;
+            pair.core.SetPositions(pts);
+            pair.core.startWidth = coreW;
+            pair.core.endWidth = coreW;
+
+            pair.outer.positionCount = pts.Length;
+            pair.outer.SetPositions(pts);
+            pair.outer.startWidth = outerW;
+            pair.outer.endWidth = outerW;
+        }
+
+        private void UpdateHelixSpirals(Vector3 start, Vector3 end, float pulse)
+        {
+            if (_helixA == null || _helixB == null) return;
+            Vector3 axis = (end - start);
+            float len = axis.magnitude;
+            if (len < 0.2f) return;
+            Vector3 fwd = axis / len;
+            Vector3 right = Vector3.Cross(Vector3.up, fwd);
+            if (right.sqrMagnitude < 0.001f) right = Vector3.right;
+            right.Normalize();
+            Vector3 up = Vector3.Cross(fwd, right).normalized;
+
+            const int segs = 24;
+            Vector3[] ptsA = new Vector3[segs];
+            Vector3[] ptsB = new Vector3[segs];
+            for (int i = 0; i < segs; i++)
+            {
+                float t = i / (float)(segs - 1);
+                Vector3 c = Vector3.Lerp(start, end, t);
+                float angle = t * Mathf.PI * 8f - Time.time * 16f;
+                float r = 0.48f * pulse;
+                Vector3 off = (right * Mathf.Cos(angle) + up * Mathf.Sin(angle)) * r;
+                ptsA[i] = c + off;
+                ptsB[i] = c - off;
+            }
+            _helixA.positionCount = segs;
+            _helixA.SetPositions(ptsA);
+            _helixB.positionCount = segs;
+            _helixB.SetPositions(ptsB);
+        }
+
+        private void UpdateImpactTip(Vector3 pos)
+        {
+            if (_impactTipRoot != null) _impactTipRoot.position = pos;
+        }
+
+        // ==================== HELPERS ====================
+
+        private void DealBeamDamageToTarget(CombatantIdentity target, float damage, Vector3 hitPoint)
+        {
+            if (target == null || damage <= 0f) return;
+            NetworkCombatant nc = target.GetComponent<NetworkCombatant>();
+            if (nc != null && nc.Object != null && nc.Object.IsValid && !nc.HasStateAuthority)
+            {
+                nc.RPC_TakeDamage(damage, GetOwnerPlayerRef(), hitPoint);
+            }
+            else
+            {
+                HealthComponent hp = target.GetComponent<HealthComponent>();
+                if (hp != null)
+                {
+                    hp.TakeDamage(new DamageContext(
+                        _owner != null ? _owner.PlayerId : "FluxBeam",
+                        _owner != null ? _owner.TeamId : TeamId.None,
+                        damage, hitPoint, _profile != null ? _profile.DialectWord : "Flux"));
+                }
+            }
+        }
+
+        private CombatantIdentity FindEnemyInAimCone(Vector3 origin, Vector3 dir, float maxDist, float maxAngle)
+        {
+            CombatantIdentity[] all = Object.FindObjectsByType<CombatantIdentity>();
+            CombatantIdentity best = null;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < all.Length; i++)
+            {
+                CombatantIdentity c = all[i];
+                if (c == null || c == _owner || !c.gameObject.activeInHierarchy) continue;
+                HealthComponent hp = c.GetComponent<HealthComponent>();
+                if (hp != null && hp.IsDead) continue;
+
+                Vector3 toC = (c.transform.position + Vector3.up * 1.0f) - origin;
+                float d = toC.magnitude;
+                if (d < 1f || d > maxDist) continue;
+                float ang = Vector3.Angle(dir, toC / d);
+                if (ang > maxAngle) continue;
+
+                float score = ang * 0.7f + d * 0.3f;
+                if (score < bestScore) { bestScore = score; best = c; }
+            }
+            return best;
+        }
+
+        private static bool CheckIsOwnerAuthority(CombatantIdentity owner)
+        {
+            if (!NetworkAuthorityContext.IsOnline) return true;
+            if (owner == null) return NetworkAuthorityContext.IsAuthoritative;
+            NetworkObject no = owner.GetComponent<NetworkObject>();
+            if (no == null || !no.IsValid) return NetworkAuthorityContext.IsAuthoritative;
+            return no.HasStateAuthority;
+        }
+
+        private PlayerRef GetOwnerPlayerRef()
+        {
+            if (_owner == null) return PlayerRef.None;
+            NetworkObject no = _owner.GetComponent<NetworkObject>();
+            if (no == null || !no.IsValid) return PlayerRef.None;
+            return no.StateAuthority != PlayerRef.None ? no.StateAuthority : no.InputAuthority;
+        }
+    }
+}

@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f6317714447a58142a1b785fc7135bff, type: 3}
+  m_Name: SpellAudioLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Audio.SpellAudioLibrary
+  elementSelectClip: {fileID: 8300000, guid: a27ae245f760b4bf191c0234d3b43918, type: 3}
+  circleAddedClip: {fileID: 8300000, guid: 304d546b80cae47fb872be812b98b2c8, type: 3}
+  fusionFormedClip: {fileID: 8300000, guid: dddde2397affa4973880bcc238b6ad30, type: 3}
+  aquaCast: {fileID: 8300000, guid: cbabab23c893648bda632823ccbe5d31, type: 3}
+  ignisCast: {fileID: 8300000, guid: 674258a055e994b72bbb15a28eb79838, type: 3}
+  terraCast: {fileID: 8300000, guid: 076c674d9627d49d7bc9428ecb754613, type: 3}
+  ventusCast: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+  luxCast: {fileID: 8300000, guid: 87a2e502ddd174591af0e35f76e448a2, type: 3}
+  umbraCast: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+  gravisCast: {fileID: 8300000, guid: 5dc0d27bde15c4bb7bafcde9f394bc12, type: 3}
+  iceCast: {fileID: 8300000, guid: 8171342f1983747b3a1e3a85ad95097b, type: 3}
+  lightningCast: {fileID: 8300000, guid: 81dbc2b345d4a4d8aa98f60aa04e5145, type: 3}
+  fusionCastFallback: {fileID: 8300000, guid: f08ce2b0c20924bfe844560b4770fe5a, type: 3}
+  fluxLoopGeneral: {fileID: 8300000, guid: f08ce2b0c20924bfe844560b4770fe5a, type: 3}
+  fluxLoopFire: {fileID: 8300000, guid: 674258a055e994b72bbb15a28eb79838, type: 3}
+  fluxLoopWater: {fileID: 8300000, guid: cbabab23c893648bda632823ccbe5d31, type: 3}
+  fluxLoopWind: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+  fluxLoopDark: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+  fluxLoopLight: {fileID: 8300000, guid: dddde2397affa4973880bcc238b6ad30, type: 3}
+  aquaImpact: {fileID: 8300000, guid: 670023a95d5524aa79ad7583b1534d22, type: 3}
+  ignisImpact: {fileID: 8300000, guid: 8a44b12d3e3f24b1a89dc7f0b66756f4, type: 3}
+  terraImpact: {fileID: 8300000, guid: cdfae31f0b58546d3ac1015effc38f01, type: 3}
+  ventusImpact: {fileID: 8300000, guid: 89001e92ca492453599bb2bc49326e85, type: 3}
+  luxImpact: {fileID: 8300000, guid: a15c0f3fe74004cf89b51cfd5604f582, type: 3}
+  umbraImpact: {fileID: 8300000, guid: 68a4d3b8869e442398b2fae15bc7c50b, type: 3}
+  gravisImpact: {fileID: 8300000, guid: 945068035d6f84ee2bd2da8e08e7b375, type: 3}
+  iceImpact: {fileID: 8300000, guid: 90af38775c5bd43c084091ac77fe7257, type: 3}
+  lightningImpact: {fileID: 8300000, guid: a15c0f3fe74004cf89b51cfd5604f582, type: 3}
+  portaArmClip: {fileID: 8300000, guid: 945068035d6f84ee2bd2da8e08e7b375, type: 3}
+  portaDetonateClip: {fileID: 8300000, guid: 8a44b12d3e3f24b1a89dc7f0b66756f4, type: 3}
