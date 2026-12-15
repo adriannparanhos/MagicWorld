@@ -238,7 +238,7 @@ namespace MagicWorld.Combat
             Vector3 aimDir = (aimPoint - origin).normalized;
 
             MagicElement[] elems = { MagicElement.Ignis, MagicElement.Aqua, MagicElement.Ventus, MagicElement.Lux, MagicElement.Umbra };
-            SpellTrajectory[] trajs = { SpellTrajectory.Vor, SpellTrajectory.Sequor, SpellTrajectory.Arcus };
+            SpellTrajectory[] trajs = { SpellTrajectory.Vor, SpellTrajectory.Sequor, SpellTrajectory.Reverbero };
 
             SpellBlueprint bp = SpellBlueprint.CreateDefault();
             bp.PrimaryCircle.element = elems[_castCount % elems.Length];

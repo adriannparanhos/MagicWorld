@@ -136,8 +136,8 @@ namespace MagicWorld.Magic.Visuals
 
             if (shouldPlayAudio)
             {
-                Vector3 soundPos = _magePlayer != null && _magePlayer.SpellSpawnPoint != null
-                    ? _magePlayer.SpellSpawnPoint.position
+                Vector3 soundPos = _magePlayer != null && _magePlayer.ActiveStaffTip != null
+                    ? _magePlayer.ActiveStaffTip.position
                     : transform.position + Vector3.up * 1.4f;
                 SpellAudioLibrary.PlayElementOrCircleAdded(soundPos, newCircleCount, _activeProfile.IsFusion);
             }
@@ -153,12 +153,18 @@ namespace MagicWorld.Magic.Visuals
 
         private void UpdateStaffManifest(SpellBlueprint draft, ResolvedElementProfile profile)
         {
+            Transform desiredAnchor = _magePlayer != null && _magePlayer.ActiveStaffTip != null
+                ? _magePlayer.ActiveStaffTip
+                : transform;
             if (_staffManifest == null)
             {
-                Transform tipAnchor = _magePlayer != null && _magePlayer.SpellSpawnPoint != null
-                    ? _magePlayer.SpellSpawnPoint
-                    : transform;
-                _staffManifest = StaffElementalManifest.AttachTo(tipAnchor);
+                _staffManifest = StaffElementalManifest.AttachTo(desiredAnchor);
+            }
+            else if (_staffManifest.transform.parent != desiredAnchor)
+            {
+                _staffManifest.transform.SetParent(desiredAnchor, false);
+                _staffManifest.transform.localPosition = Vector3.zero;
+                _staffManifest.transform.localRotation = Quaternion.identity;
             }
             if (_staffManifest != null) _staffManifest.ShowDraftManifest(draft, profile);
         }
@@ -222,17 +228,38 @@ namespace MagicWorld.Magic.Visuals
             if (flatFwd.sqrMagnitude < 0.001f) flatFwd = transform.forward;
             flatFwd.Normalize();
 
-            // Posiciona a raiz de moldagem conforme a Forma principal (compacta e sem cobrir a mira central)
+            // Posiciona a raiz de moldagem conforme a Forma principal (ancorado na ponta da varinha em 1ª e 3ª pessoa!)
             if (primary.shape == InvocationShape.Trias)
             {
-                Transform camTr = _magePlayer != null && _magePlayer.PlayerCamera != null
-                    ? _magePlayer.PlayerCamera.transform
-                    : transform;
-                Vector3 tip = _magePlayer != null && _magePlayer.SpellSpawnPoint != null
-                    ? _magePlayer.SpellSpawnPoint.position
-                    : anchor.position + Vector3.up * 1.40f + forward * 0.9f;
-                _sculptRoot.transform.position = tip + forward * 0.34f + camTr.right * 0.08f - camTr.up * 0.04f;
-                _sculptRoot.transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+                bool isTp = _magePlayer != null && _magePlayer.IsThirdPersonCamera;
+                Transform activeTip = _magePlayer != null ? _magePlayer.ActiveStaffTip : null;
+                if (isTp)
+                {
+                    Vector3 tip = activeTip != null
+                        ? activeTip.position
+                        : anchor.position + Vector3.up * 1.25f + anchor.right * 0.42f + flatFwd * 0.95f;
+                    _sculptRoot.transform.position = tip + forward * 0.32f;
+                    _sculptRoot.transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+                }
+                else
+                {
+                    Transform camTr = _magePlayer != null && _magePlayer.PlayerCamera != null
+                        ? _magePlayer.PlayerCamera.transform
+                        : transform;
+                    Vector3 tip = activeTip != null
+                        ? activeTip.position
+                        : anchor.position + Vector3.up * 1.40f + forward * 0.9f;
+                    _sculptRoot.transform.position = tip + forward * 0.34f + camTr.right * 0.08f - camTr.up * 0.04f;
+                    _sculptRoot.transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+                }
+
+                // Mantém o StaffElementalManifest acompanhando a ponta ativa ao alternar 1ª <-> 3ª pessoa
+                if (_staffManifest != null && activeTip != null && _staffManifest.transform.parent != activeTip)
+                {
+                    _staffManifest.transform.SetParent(activeTip, false);
+                    _staffManifest.transform.localPosition = Vector3.zero;
+                    _staffManifest.transform.localRotation = Quaternion.identity;
+                }
             }
             else if (primary.shape == InvocationShape.Penta)
             {
@@ -403,7 +430,7 @@ namespace MagicWorld.Magic.Visuals
             // 2. Linhas de interligação entre círculos concêntricos
             for (int i = 0; i < _linkRenderers.Count; i++)
             {
-                bool showLink = _activeDraft.isLinked && (i + 1) < _activeDraft.circles.Count;
+                bool showLink = _activeDraft.HasMultipleCircles && (i + 1) < _activeDraft.circles.Count;
                 _linkRenderers[i].gameObject.SetActive(showLink);
                 if (!showLink) continue;
 
@@ -435,7 +462,7 @@ namespace MagicWorld.Magic.Visuals
                 arc.endColor = isPorta ? portaCol : hdrCol;
             }
 
-            // 4. Indicador de Trajetória 3D compacto (Vor, Arcus, Sequor, Spargo, Reverbero, Helix)
+            // 4. Indicador de Trajetória 3D compacto (Vor, Sequor, Spargo, Reverbero, Redeo)
             BuildTrajectoryIndicator(_activeDraft.PrimaryCircle.trajectory, outerRadius + 0.12f, verticalPlane, hdrCol);
 
             // 5. Círculo fantasma de localização
@@ -464,14 +491,6 @@ namespace MagicWorld.Magic.Visuals
 
             switch (traj)
             {
-                case SpellTrajectory.Arcus:
-                    pts = new[]
-                    {
-                        fwd * (dist - 0.04f) - perp * 0.16f,
-                        fwd * (dist + 0.08f) + perp * 0.04f,
-                        fwd * (dist + 0.18f) + perp * 0.14f
-                    };
-                    break;
                 case SpellTrajectory.Sequor:
                     // Losango de trava/homing
                     pts = new[]
@@ -504,14 +523,16 @@ namespace MagicWorld.Magic.Visuals
                         fwd * (dist + 0.18f) + perp * 0.12f
                     };
                     break;
-                case SpellTrajectory.Helix:
-                    // Espiral / onda senoidal
-                    pts = new Vector3[7];
-                    for (int i = 0; i < 7; i++)
+                case SpellTrajectory.Redeo:
+                    // Loop de bumerangue (ida e volta)
+                    pts = new[]
                     {
-                        float t = i / 6f;
-                        pts[i] = fwd * (dist + t * 0.22f) + perp * (Mathf.Sin(t * Mathf.PI * 2f) * 0.10f);
-                    }
+                        fwd * dist - perp * 0.08f,
+                        fwd * (dist + 0.16f) - perp * 0.12f,
+                        fwd * (dist + 0.20f),
+                        fwd * (dist + 0.16f) + perp * 0.12f,
+                        fwd * dist + perp * 0.08f
+                    };
                     break;
                 default: // Vor (Direto)
                     pts = new[]

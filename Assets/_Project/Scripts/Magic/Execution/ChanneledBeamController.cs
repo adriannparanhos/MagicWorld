@@ -8,6 +8,7 @@ using MagicWorld.Magic.Core;
 using MagicWorld.Magic.Visuals;
 using MagicWorld.Networking;
 using MagicWorld.VoxelWorld;
+using MagicWorld.World;
 using UnityEngine;
 
 namespace MagicWorld.Magic.Execution
@@ -70,6 +71,14 @@ namespace MagicWorld.Magic.Execution
         private SpellLoopAudioHandle _loopAudio;
         private ActiveFluxBeamRecord _clashRecord;
         private readonly HashSet<int> _subterTickHitIds = new HashSet<int>();
+        private readonly Collider[] _coneBuffer = new Collider[32];
+
+        // Visuais e estado físico dedicados por Elemento (acabando com "tudo é laser"!)
+        private Transform _coneVisualRoot;
+        private ParticleSystem _coneParticles;
+        private float _seismicSpikeTimer;
+        private Rigidbody _telekinesisBlock;
+        private bool _telekinesisLaunched;
 
         public int ActiveBeamCount => _beams.Count;
         public int CurrentReflectCount { get; private set; }
@@ -77,10 +86,27 @@ namespace MagicWorld.Magic.Execution
         public int TerrainCarvesCount { get; private set; }
         public int TrapsTriggeredCount { get; private set; }
         public int SubterVertexCount { get; private set; }
+        public int SeismicSpikesSpawned { get; private set; }
+        public int VentusSelfBoostCount { get; private set; }
+        public bool HasConeVisual => _coneVisualRoot != null;
+        public bool HasTelekinesisBlock => _telekinesisBlock != null;
+        public bool TelekinesisBlockLaunched => _telekinesisLaunched;
+        public string ActiveFluxPhysicalMode { get; private set; } = "Beam";
         public bool HasActiveGeyser => _geyserBeam != null && _geyserBeam.core != null && _geyserBeam.core.enabled;
         public Vector3 GeyserBasePosition { get; private set; }
         public MagicElement Element => _circle != null ? _circle.element : MagicElement.None;
         public SpellTrajectory Trajectory => _circle != null ? _circle.trajectory : SpellTrajectory.Vor;
+
+        public static void InterruptForOwner(CombatantIdentity owner)
+        {
+            if (owner == null) return;
+            ChanneledBeamController[] active = FindObjectsByType<ChanneledBeamController>();
+            for (int i = 0; i < active.Length; i++)
+            {
+                if (active[i] != null && active[i]._owner == owner)
+                    Destroy(active[i].gameObject);
+            }
+        }
 
         public void Initialize(
             SpellBlueprint bp,
@@ -109,7 +135,7 @@ namespace MagicWorld.Magic.Execution
 
             _isOwnerAuthority = CheckIsOwnerAuthority(owner);
             _duration = ModularSpellExecutor.ComputeFluxDuration(bp, profile);
-            _maxRange = _circle.element == MagicElement.Terra ? 18.0f : (_circle.trajectory == SpellTrajectory.Subter ? 25.0f : 34.0f);
+            _maxRange = _circle.element == MagicElement.Terra ? 18.0f : 34.0f;
             _tickTimer = 0.05f;
 
             BuildBeamVisuals();
@@ -134,6 +160,10 @@ namespace MagicWorld.Magic.Execution
 
         private void OnDestroy()
         {
+            if (_telekinesisBlock != null && !_telekinesisLaunched)
+            {
+                LaunchTelekinesisBlock();
+            }
             if (_clashRecord != null) SpellClashSystem.UnregisterFluxBeam(_clashRecord);
             if (_loopAudio != null) _loopAudio.FadeOutAndStop(0.14f);
         }
@@ -163,16 +193,25 @@ namespace MagicWorld.Magic.Execution
 
         private void StepChannelFrame(float dt, bool allowTick)
         {
-            // Atualiza origem e mira em tempo real
+            // Atualiza origem e mira em tempo real (usando ActiveStaffTip + GetCrosshairAim para 1ª e 3ª pessoa!)
             if (_ownerMage != null && _circle.location == CastLocation.Locus)
             {
-                Vector3 targetDir = (_ownerMage.PlayerCamera != null && _ownerMage.PlayerCamera.enabled)
-                    ? _ownerMage.PlayerCamera.transform.forward
-                    : (Quaternion.Euler(_ownerMage.NetworkPitch, _ownerMage.NetworkYaw, 0f) * Vector3.forward);
+                Vector3 targetDir;
+                if (_ownerMage.PlayerCamera != null && _ownerMage.PlayerCamera.enabled)
+                {
+                    _ownerMage.GetCrosshairAim(out Vector3 staffOrigin, out Vector3 aimShootDir, out _, _maxRange);
+                    targetDir = aimShootDir;
+                    _origin = staffOrigin + _smoothDir * 0.16f;
+                }
+                else
+                {
+                    targetDir = Quaternion.Euler(_ownerMage.NetworkPitch, _ownerMage.NetworkYaw, 0f) * Vector3.forward;
+                    Transform staffTip = _ownerMage.ActiveStaffTip;
+                    _origin = staffTip != null
+                        ? staffTip.position + _smoothDir * 0.22f
+                        : _owner.transform.position + Vector3.up * 1.45f + _smoothDir * 0.8f;
+                }
                 _smoothDir = Vector3.Slerp(_smoothDir, targetDir.normalized, Mathf.Clamp01(dt * 18f)).normalized;
-                _origin = _ownerMage.SpellSpawnPoint != null
-                    ? _ownerMage.SpellSpawnPoint.position + _smoothDir * 0.22f
-                    : _owner.transform.position + Vector3.up * 1.45f + _smoothDir * 0.8f;
             }
 
             float widthFade = 1f;
@@ -182,12 +221,56 @@ namespace MagicWorld.Magic.Execution
 
             CurrentReflectCount = 0;
 
-            // Subter + Flux: Fissura rasteira acompanhando o relevo do VoxelWorld + Gêiser vertical contínuo na ponta!
-            if (_circle.trajectory == SpellTrajectory.Subter)
+            // ==================== 7 IDENTIDADES FÍSICAS REAIS NO FLUX ====================
+            // 1. IGNIS (sem Reverbero): Lança-Chamas em Cone volumétrico + incendeia o mapa!
+            if (_circle.element == MagicElement.Ignis && _circle.trajectory != SpellTrajectory.Reverbero && (_profile == null || !_profile.ChainLightning))
             {
-                EvaluateSubterFissureAndGeyser(_beams[0], pulse, widthFade, allowTick);
+                ActiveFluxPhysicalMode = "IgnisFlamethrower";
+                EvaluateIgnisFlamethrower(pulse, widthFade, allowTick);
                 return;
             }
+
+            // 2. AQUA (sem Reverbero): Jato d'Água em arco parabólico com gravidade real + encharca/solidifica lava!
+            if (_circle.element == MagicElement.Aqua && _circle.trajectory != SpellTrajectory.Reverbero && (_profile == null || !_profile.ChainLightning))
+            {
+                ActiveFluxPhysicalMode = "AquaParabolicStream";
+                EvaluateAquaParabolicStream(_beams[0], pulse, allowTick);
+                return;
+            }
+
+            // 3. TERRA (sem Reverbero): Trilha Sísmica correndo pelo relevo + espinhos de pedra reais!
+            if (_circle.element == MagicElement.Terra && _circle.trajectory != SpellTrajectory.Reverbero)
+            {
+                ActiveFluxPhysicalMode = "TerraSeismicTrail";
+                EvaluateTerraSeismicTrail(_beams[0], pulse, widthFade, allowTick);
+                return;
+            }
+
+            // 4. VENTUS (sem Reverbero/ChainLightning): Vendaval largo + Propulsor de voo ao mirar para o chão!
+            if (_circle.element == MagicElement.Ventus && _circle.trajectory != SpellTrajectory.Reverbero && (_profile == null || !_profile.ChainLightning))
+            {
+                ActiveFluxPhysicalMode = "VentusGustJet";
+                EvaluateVentusGustJet(pulse, widthFade, allowTick);
+                return;
+            }
+
+            // 5. GRAVIS: Raio Trator + Telecinese (arranca e levita um bloco do mapa e arremessa ao soltar!)
+            if (_circle.element == MagicElement.Gravis)
+            {
+                ActiveFluxPhysicalMode = "GravisTelekinesis";
+                EvaluateGravisTelekinesis(_beams[0], dt, pulse, allowTick);
+                return;
+            }
+
+            // 6. UMBRA: Vínculo Sombrio curvo (drena HP/MP + cega)
+            if (_circle.element == MagicElement.Umbra && TryUpdateUmbraTether(_beams[0], pulse, allowTick))
+            {
+                ActiveFluxPhysicalMode = "UmbraTether";
+                return;
+            }
+
+            // 7. LUX (e Fusões de Raio/Spargo/Reverbero): Laser concentrado / Prisma / Ricochete / Fulgur!
+            ActiveFluxPhysicalMode = _profile != null && _profile.ChainLightning ? "FulgurChain" : "LuxLaser";
 
             // Spargo (Feixe Prisma): 3 feixes simultâneos em leque (-14°, 0°, +14°)
             if (_circle.trajectory == SpellTrajectory.Spargo && _beams.Count >= 3)
@@ -204,10 +287,6 @@ namespace MagicWorld.Magic.Execution
                 return;
             }
 
-            // Umbra: Vínculo Sombrio curvo se já estiver grudado em um alvo válido
-            if (_circle.element == MagicElement.Umbra && TryUpdateUmbraTether(_beams[0], pulse, allowTick))
-                return;
-
             // Sequor: Feixe Curvo (Bézier quadrática dobrando até o inimigo mais próximo no cone)
             if (_circle.trajectory == SpellTrajectory.Sequor && TryUpdateSequorCurvedBeam(_beams[0], pulse, allowTick))
                 return;
@@ -220,19 +299,322 @@ namespace MagicWorld.Magic.Execution
                 return;
             }
 
-            // Fulgur: Corrente Elétrica em zigue-zague + Chain para até 2 alvos próximos (8m)
-            if (_circle.trajectory == SpellTrajectory.Fulgur)
+            // Fulgur (Fusão Ventus+Lux): Corrente Elétrica em zigue-zague + Chain para até 2 alvos próximos (8m)
+            if (_profile != null && _profile.ChainLightning)
             {
                 Vector3 end = EvaluateFulgurChainBeam(_beams[0], _origin, _smoothDir, pulse, allowTick);
                 UpdateImpactTip(end);
                 return;
             }
 
-            // Vor / Helix (e demais): feixe direto (+ dupla hélice visual + SphereCast mais largo em Helix)
+            // Vor / Redeo (e demais): feixe direto
             Vector3 tip = EvaluateSingleRayBeam(_beams[0], _origin, _smoothDir, pulse, allowTick, dmgMult: 1.0f, checkClash: true);
-            if (_circle.trajectory == SpellTrajectory.Helix)
-                UpdateHelixSpirals(_origin, tip, pulse);
             UpdateImpactTip(tip);
+        }
+
+        // ==================== IMPLEMENTAÇÃO DAS NOVAS FÍSICAS ELEMENTAIS DO FLUX ====================
+
+        private void HideStandardBeamLines()
+        {
+            for (int i = 0; i < _beams.Count; i++)
+            {
+                if (_beams[i].core != null) _beams[i].core.enabled = false;
+                if (_beams[i].outer != null) _beams[i].outer.enabled = false;
+            }
+        }
+
+        private void EnsureConeVisual(bool isWind)
+        {
+            if (_coneVisualRoot != null) return;
+            HideStandardBeamLines();
+
+            GameObject root = new GameObject(isWind ? "VentusGustConeVisual" : "IgnisFlamethrowerConeVisual");
+            root.transform.SetParent(transform, false);
+            _coneVisualRoot = root.transform;
+
+            // Cone volumétrico com ProceduralSpellMeshCache.GetInvertedFunnelMesh() rotacionado +90° para a frente!
+            Mesh funnelMesh = ProceduralSpellMeshCache.GetInvertedFunnelMesh();
+            if (funnelMesh != null)
+            {
+                GameObject coneObj = new GameObject("FluxConeMesh");
+                coneObj.transform.SetParent(_coneVisualRoot, false);
+                coneObj.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                float wideMult = _circle.trajectory == SpellTrajectory.Spargo ? 1.45f : 1.0f;
+                coneObj.transform.localScale = new Vector3(0.85f * wideMult, 1.05f, 0.85f * wideMult);
+
+                MeshFilter mf = coneObj.AddComponent<MeshFilter>();
+                mf.sharedMesh = funnelMesh;
+                MeshRenderer mr = coneObj.AddComponent<MeshRenderer>();
+                Shader sh = Shader.Find("Custom/MagicWorld/VortexScroll") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                Material mat = new Material(sh);
+                Color c1 = _profile != null ? _profile.PrimaryColor : (isWind ? new Color(0.45f, 0.95f, 0.72f, 0.45f) : new Color(1.0f, 0.36f, 0.08f, 0.82f));
+                Color c2 = _profile != null ? _profile.EmissiveColor : c1 * 2.0f;
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", isWind ? new Color(c1.r, c1.g, c1.b, 0.42f) : c2);
+                if (mat.HasProperty("_SecondaryColor")) mat.SetColor("_SecondaryColor", c1);
+                if (mat.HasProperty("_ScrollSpeed")) mat.SetVector("_ScrollSpeed", new Vector4(1.4f, -3.2f, 0f, 0f));
+                if (mat.HasProperty("_AlphaFade")) mat.SetFloat("_AlphaFade", isWind ? 0.55f : 0.92f);
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            // Partículas em cone saindo da varinha
+            GameObject psGo = new GameObject("FluxConeParticles");
+            psGo.transform.SetParent(_coneVisualRoot, false);
+            _coneParticles = psGo.AddComponent<ParticleSystem>();
+            var main = _coneParticles.main;
+            main.loop = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.65f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(14f, 20f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.15f);
+            main.startColor = _profile != null ? _profile.PrimaryColor : (isWind ? new Color(0.75f, 1f, 0.9f, 0.45f) : new Color(1f, 0.45f, 0.1f, 0.85f));
+            main.maxParticles = 64;
+            var em = _coneParticles.emission;
+            em.rateOverTime = 45f;
+            var shMod = _coneParticles.shape;
+            shMod.shapeType = ParticleSystemShapeType.Cone;
+            shMod.angle = _circle.trajectory == SpellTrajectory.Spargo ? 26f : 17f;
+            shMod.radius = 0.25f;
+            ParticleSystemRenderer psr = psGo.GetComponent<ParticleSystemRenderer>();
+            if (psr != null) psr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+        }
+
+        private void EvaluateIgnisFlamethrower(float pulse, float widthFade, bool allowTick)
+        {
+            EnsureConeVisual(isWind: false);
+            float range = _circle.trajectory == SpellTrajectory.Spargo ? 15.5f : 13.0f;
+            float halfAngle = _circle.trajectory == SpellTrajectory.Spargo ? 27f : 19f;
+
+            _coneVisualRoot.position = _origin;
+            _coneVisualRoot.rotation = Quaternion.LookRotation(_smoothDir, Vector3.up);
+            _coneVisualRoot.localScale = Vector3.one * Mathf.Max(0.05f, widthFade);
+
+            Vector3 tipPt = _origin + _smoothDir * (range * 0.72f);
+            bool hitSurface = Physics.Raycast(_origin, _smoothDir, out RaycastHit surfHit, range, ~0, QueryTriggerInteraction.Ignore);
+            if (hitSurface) tipPt = surfHit.point;
+            UpdateImpactTip(tipPt);
+
+            if (!allowTick) return;
+
+            // Fogo tem gravidade: só incendeia se o jato atingir uma superfície ou cair no solo real abaixo (nunca flutua no ar!)
+            if (hitSurface)
+            {
+                VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(surfHit.point, 2.2f, MagicElement.Ignis, GetOwnerPlayerRef(), _profile != null ? _profile.Fusion : ElementalFusion.None, _smoothDir);
+            }
+            else if (Physics.Raycast(tipPt, Vector3.down, out RaycastHit groundBelow, 24f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(groundBelow.point, 2.0f, MagicElement.Ignis, GetOwnerPlayerRef(), _profile != null ? _profile.Fusion : ElementalFusion.None, _smoothDir);
+            }
+
+            if (!_isOwnerAuthority) return;
+
+            Vector3 coneCenter = _origin + _smoothDir * (range * 0.5f);
+            int hits = Physics.OverlapSphereNonAlloc(coneCenter, range * 0.58f, _coneBuffer, ~0, QueryTriggerInteraction.Collide);
+            _subterTickHitIds.Clear();
+            for (int i = 0; i < hits; i++)
+            {
+                CombatantIdentity target = _coneBuffer[i].GetComponentInParent<CombatantIdentity>();
+                if (target == null || target == _owner) continue;
+                if (!_subterTickHitIds.Add(target.gameObject.GetHashCode())) continue;
+
+                Vector3 toT = (target.transform.position + Vector3.up * 0.9f) - _origin;
+                float d = toT.magnitude;
+                if (d > range || Vector3.Angle(_smoothDir, toT / Mathf.Max(0.01f, d)) > halfAngle) continue;
+
+                DealBeamDamageToTarget(target, ComputeElementalTickDamage(target, 1.05f), target.transform.position + Vector3.up);
+                ApplyElementalHitDebuffs(target, _smoothDir);
+            }
+        }
+
+        private void EvaluateAquaParabolicStream(BeamPairVisual pair, float pulse, bool allowTick)
+        {
+            const int samples = 16;
+            const float launchSpeed = 20.0f;
+            const float grav = 18.0f;
+            const float stepDt = 0.085f;
+
+            List<Vector3> pts = new List<Vector3>(samples + 1) { _origin };
+            Vector3 vel = _smoothDir * launchSpeed;
+            Vector3 pos = _origin;
+            Vector3 impactPt = _origin + _smoothDir * 10f;
+            RaycastHit waterHit = default;
+            bool hitAny = false;
+
+            for (int i = 1; i <= samples; i++)
+            {
+                Vector3 nextPos = pos + vel * stepDt + Vector3.down * (0.5f * grav * stepDt * stepDt);
+                vel += Vector3.down * (grav * stepDt);
+
+                Vector3 seg = nextPos - pos;
+                float segLen = seg.magnitude;
+                if (segLen > 0.01f && Physics.SphereCast(pos, 0.25f, seg / segLen, out RaycastHit h, segLen, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    CombatantIdentity cid = h.collider.GetComponentInParent<CombatantIdentity>();
+                    if (cid != _owner)
+                    {
+                        pts.Add(h.point);
+                        impactPt = h.point;
+                        waterHit = h;
+                        hitAny = true;
+                        break;
+                    }
+                }
+                pts.Add(nextPos);
+                pos = nextPos;
+                impactPt = nextPos;
+            }
+
+            SetBeamPoints(pair, pts.ToArray(), pulse * 1.45f);
+            UpdateImpactTip(impactPt);
+
+            if (!allowTick) return;
+
+            // Encharca o terreno (Wet/Muddy), apaga fogo e solidifica lava em Obsidian + Nebula!
+            VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(impactPt, 2.4f, MagicElement.Aqua, GetOwnerPlayerRef(), _profile != null ? _profile.Fusion : ElementalFusion.None, _smoothDir);
+
+            if (hitAny && _isOwnerAuthority)
+            {
+                ApplyBeamHitEffects(waterHit, vel.normalized, 1.0f);
+            }
+        }
+
+        private void EvaluateTerraSeismicTrail(BeamPairVisual pair, float pulse, float widthFade, bool allowTick)
+        {
+            // Usa a trilha rasteira acompanhando o relevo do terreno + ergue espinhos de pedra reais pelo caminho!
+            EvaluateSubterFissureAndGeyser(pair, pulse, widthFade, allowTick);
+
+            _seismicSpikeTimer -= Time.deltaTime;
+            if (_seismicSpikeTimer <= 0f)
+            {
+                _seismicSpikeTimer = 0.24f;
+                SpawnSeismicGroundSpike(GeyserBasePosition);
+            }
+        }
+
+        private void SpawnSeismicGroundSpike(Vector3 pos)
+        {
+            SeismicSpikesSpawned++;
+            GameObject spike = new GameObject("TerraFluxSpike");
+            spike.transform.position = pos;
+            spike.transform.rotation = Quaternion.Euler(Random.Range(-12f, 12f), Random.Range(0f, 360f), Random.Range(-12f, 12f));
+            spike.transform.localScale = new Vector3(0.85f, Random.Range(1.4f, 2.4f), 0.85f);
+
+            MeshFilter mf = spike.AddComponent<MeshFilter>();
+            mf.sharedMesh = ProceduralSpellMeshCache.GetCrystalSpikeMesh();
+            MeshRenderer mr = spike.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = SpellElementFlyweight.GetSharedUnlitMaterial();
+            SpellElementFlyweight.ApplyColorWithPropertyBlock(mr, _profile != null ? _profile.PrimaryColor : new Color(0.55f, 0.40f, 0.24f, 1f));
+            spike.AddComponent<RiseFromGround>().Configure(0.14f);
+            Destroy(spike, 1.8f);
+        }
+
+        private void EvaluateVentusGustJet(float pulse, float widthFade, bool allowTick)
+        {
+            EnsureConeVisual(isWind: true);
+            float range = _circle.trajectory == SpellTrajectory.Spargo ? 18.0f : 15.0f;
+            float halfAngle = _circle.trajectory == SpellTrajectory.Spargo ? 30f : 22f;
+
+            _coneVisualRoot.position = _origin;
+            _coneVisualRoot.rotation = Quaternion.LookRotation(_smoothDir, Vector3.up);
+            _coneVisualRoot.localScale = Vector3.one * Mathf.Max(0.05f, widthFade);
+            UpdateImpactTip(_origin + _smoothDir * 8f);
+
+            // FÍSICA SANDBOX: Mirar Ventus Flux para baixo impulsiona o próprio mago para cima (Propulsor / Jetpack)!
+            if (_smoothDir.y < -0.35f && _isOwnerAuthority && _ownerMage != null)
+            {
+                _ownerMage.ApplyExternalVerticalLaunch(10.5f);
+                _ownerMage.ActivateVentusFlight(0.45f, speedMult: 1.25f, initialLift: 6.5f);
+                VentusSelfBoostCount++;
+            }
+
+            if (!allowTick) return;
+
+            // Espalha fogo e dissipa nuvens de vapor/veneno na frente
+            Vector3 windCenter = _origin + _smoothDir * (range * 0.48f);
+            VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(windCenter, 4.5f, MagicElement.Ventus, GetOwnerPlayerRef(), _profile != null ? _profile.Fusion : ElementalFusion.None, _smoothDir);
+
+            // Empurra inimigos (1.8x se estiverem em superfície Frozen!) e desvia projéteis inimigos
+            int hits = Physics.OverlapSphereNonAlloc(windCenter, range * 0.56f, _coneBuffer, ~0, QueryTriggerInteraction.Collide);
+            _subterTickHitIds.Clear();
+            for (int i = 0; i < hits; i++)
+            {
+                ModularProjectileDriver proj = _coneBuffer[i].GetComponentInParent<ModularProjectileDriver>();
+                if (proj != null && proj.Owner != _owner)
+                {
+                    proj.DeflectOutward(_smoothDir);
+                    continue;
+                }
+
+                if (!_isOwnerAuthority) continue;
+                CombatantIdentity target = _coneBuffer[i].GetComponentInParent<CombatantIdentity>();
+                if (target == null || target == _owner) continue;
+                if (!_subterTickHitIds.Add(target.gameObject.GetHashCode())) continue;
+
+                Vector3 toT = (target.transform.position + Vector3.up * 0.9f) - _origin;
+                float d = toT.magnitude;
+                if (d > range || Vector3.Angle(_smoothDir, toT / Mathf.Max(0.01f, d)) > halfAngle) continue;
+
+                DealBeamDamageToTarget(target, ComputeElementalTickDamage(target, 0.72f), target.transform.position + Vector3.up);
+                Vector3 gustForce = _smoothDir * 13.5f + Vector3.up * 3.5f;
+                NetworkMagePlayer tm = target.GetComponent<NetworkMagePlayer>();
+                if (tm != null) tm.RequestApplyExternalPull(gustForce, isVentusKnockback: true);
+                PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
+                if (imp != null) imp.AddImpulse(gustForce);
+            }
+        }
+
+        private void EvaluateGravisTelekinesis(BeamPairVisual pair, float dt, float pulse, bool allowTick)
+        {
+            // Arranca/invoca um bloco de terreno para levitar na frente da varinha e arremessar ao soltar!
+            if (_telekinesisBlock == null && !_telekinesisLaunched)
+            {
+                Vector3 spawnPos = _origin + _smoothDir * 4.5f;
+                if (Physics.Raycast(_origin, _smoothDir, out RaycastHit hit, 14f, ~0, QueryTriggerInteraction.Ignore))
+                    spawnPos = hit.point + hit.normal * 0.6f;
+
+                GameObject blk = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                blk.name = "GravisTelekinesisBoulder";
+                blk.transform.position = spawnPos;
+                blk.transform.localScale = Vector3.one * 0.95f;
+                Collider col = blk.GetComponent<Collider>();
+                if (col != null) col.isTrigger = true;
+                Renderer r = blk.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = SpellElementFlyweight.GetSharedUnlitMaterial();
+                    SpellElementFlyweight.ApplyColorWithPropertyBlock(r, new Color(0.46f, 0.36f, 0.56f, 1f));
+                }
+                _telekinesisBlock = blk.AddComponent<Rigidbody>();
+                _telekinesisBlock.useGravity = false;
+                _telekinesisBlock.linearDamping = 4f;
+                _telekinesisBlock.angularVelocity = new Vector3(2.2f, 3.4f, 1.8f);
+            }
+
+            Vector3 holdPos = _origin + _smoothDir * 4.6f;
+            if (_telekinesisBlock != null)
+            {
+                _telekinesisBlock.position = Vector3.Lerp(_telekinesisBlock.position, holdPos, Mathf.Clamp01(dt * 12f));
+                SetBeamPoints(pair, new[] { _origin, _telekinesisBlock.position }, pulse);
+                UpdateImpactTip(_telekinesisBlock.position);
+            }
+            else
+            {
+                Vector3 end = EvaluateSingleRayBeam(pair, _origin, _smoothDir, pulse, allowTick, dmgMult: 0.9f, checkClash: true);
+                UpdateImpactTip(end);
+            }
+        }
+
+        private void LaunchTelekinesisBlock()
+        {
+            if (_telekinesisBlock == null || _telekinesisLaunched) return;
+            _telekinesisLaunched = true;
+            _telekinesisBlock.useGravity = true;
+            _telekinesisBlock.linearDamping = 0.05f;
+            _telekinesisBlock.linearVelocity = _smoothDir * 28.0f + Vector3.up * 2.5f;
+
+            var shrapnel = _telekinesisBlock.gameObject.AddComponent<MagicWorld.Magic.Execution.Fields.GravityShrapnelProjectile>();
+            shrapnel.Initialize(_owner, _profile, damage: 22.0f, lifeSeconds: 3.5f);
+            _telekinesisBlock = null;
         }
 
         // ==================== SUBTER + FLUX: FISSURA RASTEIRA + GÊISER VERTICAL ====================
@@ -435,7 +817,7 @@ namespace MagicWorld.Magic.Execution
                 }
             }
 
-            float castRadius = _circle.trajectory == SpellTrajectory.Helix ? 0.72f : 0.24f;
+            float castRadius = 0.24f;
             ScanTrapsAndProjectilesAlongSegment(start, dir, _maxRange);
 
             if (Physics.SphereCast(start, castRadius, dir, out RaycastHit hit, _maxRange, ~0, QueryTriggerInteraction.Ignore))
@@ -452,6 +834,23 @@ namespace MagicWorld.Magic.Execution
             // Verifica Parry com Veto (Q): se inimigo atingido está em janela de parry, espelha o feixe!
             if (hitAnything && TryHandleParryMirror(pair, start, mainHit, pulse, allowTick, dmgMult))
                 return endPos;
+
+            // Lux em Frozen / Crysta: reflete o feixe automaticamente via Vector3.Reflect!
+            if (hitAnything && _circle != null && _circle.element == MagicElement.Lux &&
+                MagicWorld.World.VoxelSurfaceStateManager.IsReflectiveSurfaceAt(mainHit.point, mainHit.collider))
+            {
+                Vector3 reflDir = Vector3.Reflect(dir, mainHit.normal).normalized;
+                Vector3 bounceStart = mainHit.point + mainHit.normal * 0.12f;
+                Vector3 bounceEnd = bounceStart + reflDir * (_maxRange * 0.65f);
+                if (Physics.Raycast(bounceStart, reflDir, out RaycastHit bHit, _maxRange * 0.65f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    bounceEnd = bHit.point;
+                    if (allowTick) ApplyBeamHitEffects(bHit, reflDir, dmgMult * 0.85f);
+                }
+                CurrentReflectCount = 1;
+                SetBeamPoints(pair, new[] { start, mainHit.point, bounceEnd }, pulse);
+                return bounceEnd;
+            }
 
             SetBeamPoints(pair, new[] { start, endPos }, pulse);
 
@@ -702,11 +1101,11 @@ namespace MagicWorld.Magic.Execution
         {
             CombatantIdentity target = hit.collider.GetComponentInParent<CombatantIdentity>();
 
-            // OnHitTrigger (Estilo Noita) dispara no primeiro impacto do feixe
+            // OnHitTrigger (Estilo Noita) dispara autoritativamente no primeiro impacto do feixe
             if (!_payloadFired && _onHitPayload != null && !_onHitPayload.IsEmpty && _executor != null)
             {
                 _payloadFired = true;
-                _executor.ExecuteResolvedSpell(_onHitPayload, _owner, hit.point, beamDir, hit.point, 77);
+                _executor.DispatchTriggerPayloadAuthoritative(_onHitPayload, _owner, hit.point, beamDir, 77, ModularSpellExecutor.SingleTriggerPowerScale);
             }
 
             if (target != null && target != _owner)
@@ -875,33 +1274,10 @@ namespace MagicWorld.Magic.Execution
             for (int i = 0; i < count; i++)
                 _beams.Add(CreateBeamPair($"Beam_{i}"));
 
-            if (_circle.trajectory == SpellTrajectory.Helix)
-            {
-                _helixA = CreateAuxiliaryLine("HelixStrandA", 0.14f);
-                _helixB = CreateAuxiliaryLine("HelixStrandB", 0.14f);
-            }
-            else if (_circle.trajectory == SpellTrajectory.Fulgur)
+            if (_profile != null && _profile.ChainLightning)
             {
                 _chainLine = CreateAuxiliaryLine("FulgurChainArc", 0.16f);
                 _chainLine.enabled = false;
-            }
-            else if (_circle.trajectory == SpellTrajectory.Subter)
-            {
-                _geyserBeam = CreateBeamPair("SubterGeyser");
-                GameObject ringGo = new GameObject("SubterGeyserBaseRing");
-                ringGo.transform.SetParent(transform, false);
-                _geyserBaseRing = ringGo.transform;
-                LineRenderer rLr = CreateAuxiliaryLine("GeyserRingLine", 0.18f);
-                rLr.transform.SetParent(_geyserBaseRing, false);
-                rLr.useWorldSpace = false;
-                rLr.loop = true;
-                const int segs = 28;
-                rLr.positionCount = segs;
-                for (int i = 0; i < segs; i++)
-                {
-                    float a = (i / (float)segs) * Mathf.PI * 2f;
-                    rLr.SetPosition(i, new Vector3(Mathf.Cos(a) * 1.85f, 0f, Mathf.Sin(a) * 1.85f));
-                }
             }
 
             // Ponta de impacto com partículas

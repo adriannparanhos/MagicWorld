@@ -4,15 +4,18 @@ using MagicWorld.Combat;
 using MagicWorld.Core;
 using MagicWorld.Magic.UI;
 using MagicWorld.Magic.Visuals;
+using MagicWorld.Player;
 using MagicWorld.Presentation;
 using MagicWorld.Profile;
 using MagicWorld.UI;
 using MagicWorld.Voice;
 using MagicWorld.VoxelWorld;
+using MagicWorld.World;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 namespace MagicWorld.Networking
 {
@@ -64,6 +67,9 @@ namespace MagicWorld.Networking
         [Networked] private float SpeedBuffMult { get; set; }
         [Networked] private float JumpBuffMult { get; set; }
         [Networked] private TickTimer FreezeTimer { get; set; }
+        [Networked] private TickTimer BlindTimer { get; set; }
+        [Networked] private TickTimer StunTimer { get; set; }
+        [Networked] private int ChillStacksNet { get; set; }
         [Networked] private TickTimer KnockbackImmuneTimer { get; set; }
         [Networked] public NetworkBool IsStealthedNet { get; set; }
         [Networked] private TickTimer StealthTimer { get; set; }
@@ -83,8 +89,40 @@ namespace MagicWorld.Networking
         private float _localSlowMoveMult = 1f;
         private float _localSlowJumpMult = 1f;
         private float _localRootUntil;
+        private float _localFreezeUntil;
+        private float _localBlindUntil;
+        private float _localStunUntil;
+        private int _localChillStacks;
+        private float _localChillDecayAt;
+        private float _surfaceDpsAccum;
         private Vector3 _externalPullVel;
         private bool _lastStealthVisual;
+        private bool _lastFrozenVisual;
+        private bool _lastBlindedVisual;
+        private GameObject _iceBlockVisual;
+        private GameObject _blindOverlayCanvas;
+
+        public SurfaceState CurrentSurfaceState { get; private set; } = SurfaceState.Normal;
+        public bool IsStandingOnFrozenSurface => CurrentSurfaceState == SurfaceState.Frozen;
+
+        public bool IsFrozen => IsNetworkedActive
+            ? !FreezeTimer.ExpiredOrNotRunning(Runner)
+            : Time.time < _localFreezeUntil;
+
+        public bool IsBlinded => IsNetworkedActive
+            ? !BlindTimer.ExpiredOrNotRunning(Runner)
+            : Time.time < _localBlindUntil;
+
+        public bool IsStunned => IsNetworkedActive
+            ? !StunTimer.ExpiredOrNotRunning(Runner)
+            : Time.time < _localStunUntil;
+
+        public int CurrentChillStacks => IsNetworkedActive
+            ? ChillStacksNet
+            : (Time.time < _localChillDecayAt ? _localChillStacks : 0);
+
+        public bool HasBlindOverlayActive => _blindOverlayCanvas != null && _blindOverlayCanvas.activeSelf;
+        public bool HasIceBlockVisualActive => _iceBlockVisual != null && _iceBlockVisual.activeSelf;
 
         private bool IsNetworkedActive => Object != null && Object.IsValid && Runner != null && Runner.IsRunning;
 
@@ -155,12 +193,23 @@ namespace MagicWorld.Networking
 
         private GameObject _bodyVisualRoot;
         private GameObject _firstPersonStaffRoot;
+        private GameObject _thirdPersonStaffRoot;
+        private Transform _thirdPersonStaffTip;
+        private MageCameraController _cameraController;
         private BlockyCharacterAnimator _bodyAnimator;
         private FirstPersonStaffAnimator _firstPersonStaffAnimator;
         private BlockyGrimoireBook _firstPersonBook;
         private BlockyGrimoireBook _thirdPersonBook;
         private GameObject _nameplateRoot;
         private TMP_Text _nameplateText;
+        private Image _remoteHpFill;
+        private GameObject _burnStatusVfx;
+        private GameObject _stunStatusVfx;
+        private GameObject _wetStatusVfx;
+        private GameObject _blindHeadVfx;
+        private bool _lastBurningVisual;
+        private bool _lastStunnedVisual;
+        private bool _lastWetVisual;
 
         private Vector3 _horizontalVel;
         private float _localYaw;
@@ -170,6 +219,12 @@ namespace MagicWorld.Networking
 
         public Camera PlayerCamera => playerCamera;
         public Transform SpellSpawnPoint => spellSpawnPoint;
+        public Transform ThirdPersonStaffTip => _thirdPersonStaffTip;
+        public Transform ActiveStaffTip => IsThirdPersonCamera && _thirdPersonStaffTip != null ? _thirdPersonStaffTip : spellSpawnPoint;
+        public MageCameraController CameraController => _cameraController;
+        public bool IsThirdPersonCamera => _cameraController != null && _cameraController.IsThirdPerson;
+        public GameObject FirstPersonStaffRoot => _firstPersonStaffRoot;
+        public GameObject BodyVisualRoot => _bodyVisualRoot;
 
         private void Awake()
         {
@@ -294,8 +349,16 @@ namespace MagicWorld.Networking
             {
                 playerCamera.enabled = true;
                 playerCamera.tag = "MainCamera";
-                SpellCameraFeedback camFb = playerCamera.GetComponent<SpellCameraFeedback>() ?? playerCamera.gameObject.AddComponent<SpellCameraFeedback>();
+                SpellCameraFeedback camFb = playerCamera.GetComponent<SpellCameraFeedback>();
+                if (camFb == null) camFb = playerCamera.gameObject.AddComponent<SpellCameraFeedback>();
                 camFb.Initialize(playerCamera, _firstPersonStaffRoot != null ? _firstPersonStaffRoot.transform : null);
+                camFb.ExternalPositionDriver = true;
+
+                _cameraController = GetComponent<MageCameraController>();
+                if (_cameraController == null) _cameraController = gameObject.AddComponent<MageCameraController>();
+                _cameraController.Initialize(transform, playerCamera, isLocalOwner: true);
+                _cameraController.OnPerspectiveChanged -= ApplyLocalCameraPerspectiveVisuals;
+                _cameraController.OnPerspectiveChanged += ApplyLocalCameraPerspectiveVisuals;
             }
             if (audioListener != null) audioListener.enabled = true;
 
@@ -388,16 +451,66 @@ namespace MagicWorld.Networking
             GrimoirePageFlipCount++;
         }
 
+        /// <summary>
+        /// Calcula origem de disparo, direção exata e ponto de impacto alinhados ao centro do Crosshair
+        /// da PlayerCamera (funciona com precisão tanto em 1ª quanto em 3ª Pessoa Over-the-Shoulder).
+        /// </summary>
+        public void GetCrosshairAim(out Vector3 spawnOrigin, out Vector3 shootDir, out Vector3 aimPoint, float maxRange = 60f)
+        {
+            Camera cam = playerCamera != null ? playerCamera : Camera.main;
+            Vector3 camOrigin = cam != null ? cam.transform.position : (transform.position + Vector3.up * 1.58f);
+            Vector3 camFwd = cam != null ? cam.transform.forward : (Quaternion.Euler(_localPitch, _localYaw, 0f) * Vector3.forward);
+            camFwd.Normalize();
+
+            aimPoint = camOrigin + camFwd * maxRange;
+            RaycastHit[] hits = Physics.RaycastAll(camOrigin, camFwd, maxRange, ~0, QueryTriggerInteraction.Ignore);
+            float bestDist = maxRange;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (col == null) continue;
+                if (col.transform.IsChildOf(transform)) continue;
+                if (col.GetComponent<MagicWorld.Magic.Execution.SpellCollisionVolume>() != null) continue;
+                if (hits[i].distance < 0.25f) continue;
+
+                if (hits[i].distance < bestDist)
+                {
+                    bestDist = hits[i].distance;
+                    aimPoint = hits[i].point;
+                }
+            }
+
+            if (IsThirdPersonCamera)
+            {
+                if (_thirdPersonStaffTip != null)
+                {
+                    spawnOrigin = _thirdPersonStaffTip.position;
+                }
+                else
+                {
+                    Vector3 flatFwd = new Vector3(camFwd.x, 0f, camFwd.z);
+                    if (flatFwd.sqrMagnitude < 0.001f) flatFwd = transform.forward;
+                    flatFwd.Normalize();
+                    spawnOrigin = transform.position + Vector3.up * 1.45f + transform.right * 0.35f + flatFwd * 0.75f;
+                }
+            }
+            else
+            {
+                spawnOrigin = spellSpawnPoint != null
+                    ? spellSpawnPoint.position
+                    : transform.position + Vector3.up * 1.45f + camFwd * 0.65f;
+            }
+
+            Vector3 toAim = aimPoint - spawnOrigin;
+            shootDir = toAim.sqrMagnitude > 0.04f ? toAim.normalized : camFwd;
+        }
+
         private void CastModularBlueprintFromLocal(MagicWorld.Magic.Core.SpellBlueprint bp)
         {
             if (bp == null || _spellCaster == null) return;
             if (_combatant != null && _combatant.IsDead) return;
             if (NetworkMatchManager.Instance != null && NetworkMatchManager.Instance.IsMatchEnded) return;
-            Vector3 origin = spellSpawnPoint != null ? spellSpawnPoint.position : transform.position + Vector3.up * 1.45f;
-            Vector3 dir = playerCamera != null ? playerCamera.transform.forward : transform.forward;
-            Vector3 aimPoint = origin + dir * 24f;
-            if (playerCamera != null && Physics.Raycast(playerCamera.transform.position, dir, out RaycastHit hit, 50f, ~0, QueryTriggerInteraction.Ignore))
-                aimPoint = hit.point;
+            GetCrosshairAim(out Vector3 origin, out Vector3 dir, out Vector3 aimPoint, 50f);
             _spellCaster.RequestCastModularSpell(bp, origin, dir, aimPoint);
         }
 
@@ -443,6 +556,12 @@ namespace MagicWorld.Networking
             _firstPersonStaffAnimator?.TriggerCastAnimation();
         }
 
+        public void TriggerGrandCastAnimation(float duration = 2.0f)
+        {
+            _bodyAnimator?.TriggerGrandCastAnimation(duration);
+            _firstPersonStaffAnimator?.TriggerCastAnimation();
+        }
+
         public NetworkInputData SampleLocalInput()
         {
             NetworkInputData input = new NetworkInputData();
@@ -472,7 +591,7 @@ namespace MagicWorld.Networking
                 input.Buttons.Set(MageInputButton.Jump, kb.spaceKey.isPressed);
                 input.Buttons.Set(MageInputButton.Dash, kb.leftShiftKey.isPressed);
                 input.Buttons.Set(MageInputButton.SwimUp, kb.spaceKey.isPressed);
-                input.Buttons.Set(MageInputButton.SwimDown, kb.leftCtrlKey.isPressed || kb.cKey.isPressed);
+                input.Buttons.Set(MageInputButton.SwimDown, kb.leftCtrlKey.isPressed);
                 input.Buttons.Set(MageInputButton.CloseArmedRing, kb.fKey.isPressed);
             }
 
@@ -518,6 +637,7 @@ namespace MagicWorld.Networking
 
             float dt = Runner.DeltaTime;
             bool isFrozen = !FreezeTimer.ExpiredOrNotRunning(Runner);
+            bool isStunned = !StunTimer.ExpiredOrNotRunning(Runner);
 
             // Em Shared Mode lê diretamente o input local no tick fixo (0 lag e velocidade 100% idêntica independente de FPS)
             NetworkInputData input;
@@ -534,10 +654,10 @@ namespace MagicWorld.Networking
             NetworkPitch = input.Pitch;
 
             transform.rotation = Quaternion.Euler(0f, NetworkYaw, 0f);
-            if (playerCamera != null)
+            if (playerCamera != null && _cameraController == null)
                 playerCamera.transform.localRotation = Quaternion.Euler(NetworkPitch, 0f, 0f);
 
-            if (!isFrozen)
+            if (!isFrozen && !isStunned)
             {
                 SimulateMovement(input, dt);
                 HandleActionButtons(input);
@@ -553,15 +673,62 @@ namespace MagicWorld.Networking
             bool isGrounded = _cc.isGrounded;
             IsGroundedNet = isGrounded;
 
-            // VoxelSurfacePhysics (Gelo / Lama)
+            // VoxelSurfaceStateManager + VoxelWorldManager (Frozen / Muddy / Burning / Molten)
             float surfaceSpeedMult = 1f;
+            float surfaceJumpMult = 1f;
             float surfaceAccel = 18f;
-            if (isGrounded && !inWater && VoxelWorldManager.Instance != null)
+            SurfaceState surface = SurfaceState.Normal;
+            if (isGrounded && !inWater)
             {
-                BlockType under = VoxelWorldManager.Instance.GetBlockAt(transform.position - Vector3.up * 0.15f);
-                if (under == BlockType.Ice) { surfaceSpeedMult = 1.15f; surfaceAccel = 1.6f; }
-                else if (under == BlockType.Mud) { surfaceSpeedMult = 0.55f; surfaceAccel = 12f; }
+                Vector3 feetProbe = transform.position - Vector3.up * 0.15f;
+                if (VoxelSurfaceStateManager.Instance != null)
+                {
+                    surface = VoxelSurfaceStateManager.Instance.GetSurfaceStateAt(feetProbe);
+                }
+                else if (VoxelWorldManager.Instance != null)
+                {
+                    BlockType under = VoxelWorldManager.Instance.GetBlockAt(feetProbe);
+                    if (under == BlockType.Ice) surface = SurfaceState.Frozen;
+                    else if (under == BlockType.Mud) surface = SurfaceState.Muddy;
+                    else if (under == BlockType.MagmaVolatile) surface = SurfaceState.Molten;
+                }
+
+                if (surface == SurfaceState.Frozen)
+                {
+                    // Atrito quase zero / escorregadio
+                    surfaceSpeedMult = 1.12f;
+                    surfaceAccel = 1.2f;
+                }
+                else if (surface == SurfaceState.Muddy)
+                {
+                    // Lama: -45% velocidade e -40% altura do pulo
+                    surfaceSpeedMult = 0.55f;
+                    surfaceJumpMult = 0.60f;
+                    surfaceAccel = 12f;
+                }
+                else if (surface == SurfaceState.Burning || surface == SurfaceState.Molten)
+                {
+                    _surfaceDpsAccum += dt;
+                    if (_surfaceDpsAccum >= 0.50f)
+                    {
+                        _surfaceDpsAccum = 0f;
+                        float dps = surface == SurfaceState.Molten
+                            ? VoxelSurfaceStateManager.MoltenDps
+                            : VoxelSurfaceStateManager.BurningDps;
+                        if (_combatant != null && !_combatant.IsDead)
+                        {
+                            _combatant.ApplyAuthoritativeDamage(
+                                new DamageContext("SurfaceHazard", TeamId.None, dps * 0.50f, transform.position + Vector3.up, surface.ToString()),
+                                allowSelfDamage: true);
+                        }
+                    }
+                }
+                else
+                {
+                    _surfaceDpsAccum = 0f;
+                }
             }
+            CurrentSurfaceState = surface;
 
             bool hasBuff = !SpeedBuffTimer.ExpiredOrNotRunning(Runner);
             bool hasSlow = !SlowTimer.ExpiredOrNotRunning(Runner);
@@ -623,7 +790,7 @@ namespace MagicWorld.Networking
                 {
                     if (isGrounded)
                     {
-                        VerticalVelocity = Mathf.Sqrt(jumpHeight * buffJmp * slowJmp * -2f * gravity);
+                        VerticalVelocity = Mathf.Sqrt(jumpHeight * buffJmp * slowJmp * surfaceJumpMult * -2f * gravity);
                     }
                     else if (!isRooted)
                     {
@@ -676,17 +843,25 @@ namespace MagicWorld.Networking
         private void HandleActionButtons(NetworkInputData input)
         {
             if (_spellCaster == null) return;
-            Vector3 dir = (Quaternion.Euler(NetworkPitch, NetworkYaw, 0f) * Vector3.forward).normalized;
-            Vector3 origin = (HasStateAuthority && spellSpawnPoint != null)
-                ? spellSpawnPoint.position
-                : transform.position + Vector3.up * 1.45f + dir * 0.70f;
+            Vector3 origin;
+            Vector3 dir;
+            Vector3 aimPt;
+            if (HasStateAuthority && playerCamera != null)
+            {
+                GetCrosshairAim(out origin, out dir, out aimPt, 60f);
+            }
+            else
+            {
+                dir = (Quaternion.Euler(NetworkPitch, NetworkYaw, 0f) * Vector3.forward).normalized;
+                origin = transform.position + Vector3.up * 1.45f + dir * 0.70f;
+                aimPt = origin + dir * 24f;
+                if (Physics.Raycast(origin, dir, out RaycastHit hit, 60f, ~0, QueryTriggerInteraction.Ignore)) aimPt = hit.point;
+            }
 
             if (input.Buttons.WasPressed(PrevButtons, MageInputButton.PrimaryFire))
                 _spellCaster.TriggerQuickSpellFromFUN(0, origin, dir);
             if (input.Buttons.WasPressed(PrevButtons, MageInputButton.CloseArmedRing))
             {
-                Vector3 aimPt = origin + dir * 24f;
-                if (Physics.Raycast(origin, dir, out RaycastHit hit, 60f, ~0, QueryTriggerInteraction.Ignore)) aimPt = hit.point;
                 _spellCaster.TriggerCloseArmedFromFUN(origin, dir, aimPt);
             }
         }
@@ -701,9 +876,18 @@ namespace MagicWorld.Networking
             }
             else if (HasStateAuthority && playerCamera != null)
             {
-                // Rotação instantânea da câmera local para 0 lag de mouse (sem mover posição no Render!)
+                // Rotação instantânea da câmera local + controle 1ª/3ª pessoa (Tecla C + Zoom Scroll + Anti-Clipping)
                 transform.rotation = Quaternion.Euler(0f, _localYaw, 0f);
-                playerCamera.transform.localRotation = Quaternion.Euler(_localPitch, 0f, 0f);
+                if (_cameraController != null)
+                {
+                    _cameraController.PollLocalInput();
+                    Vector3 shakeOffset = SpellCameraFeedback.LocalInstance != null ? SpellCameraFeedback.LocalInstance.CurrentShakeOffset : Vector3.zero;
+                    _cameraController.UpdateCameraPose(_localYaw, _localPitch, Time.deltaTime, instant: false, shakeLocalOffset: shakeOffset);
+                }
+                else
+                {
+                    playerCamera.transform.localRotation = Quaternion.Euler(_localPitch, 0f, 0f);
+                }
             }
 
             bool curStealth = IsStealthed;
@@ -712,6 +896,8 @@ namespace MagicWorld.Networking
                 _lastStealthVisual = curStealth;
                 ApplyStealthVisual(curStealth);
             }
+
+            SyncElementalStatusVisuals();
 
             if (_changes != null)
             {
@@ -868,32 +1054,243 @@ namespace MagicWorld.Networking
             }
         }
 
-        public void RequestApplyExternalPull(Vector3 pullVelocity)
+        public void RequestApplyExternalPull(Vector3 pullVelocity, bool isVentusKnockback = false)
         {
             if (IsNetworkedActive)
             {
                 if (HasStateAuthority)
-                    ApplyExternalPullLocal(pullVelocity);
+                    ApplyExternalPullLocal(pullVelocity, isVentusKnockback);
                 else
-                    RPC_ApplyExternalPull(pullVelocity);
+                    RPC_ApplyExternalPull(pullVelocity, isVentusKnockback);
             }
             else
             {
-                ApplyExternalPullLocal(pullVelocity);
+                ApplyExternalPullLocal(pullVelocity, isVentusKnockback);
             }
         }
 
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-        public void RPC_ApplyExternalPull(Vector3 pullVelocity)
+        public void RPC_ApplyExternalPull(Vector3 pullVelocity, NetworkBool isVentusKnockback = default)
         {
             if (!HasStateAuthority) return;
-            ApplyExternalPullLocal(pullVelocity);
+            ApplyExternalPullLocal(pullVelocity, (bool)isVentusKnockback);
         }
 
-        private void ApplyExternalPullLocal(Vector3 pullVelocity)
+        private void ApplyExternalPullLocal(Vector3 pullVelocity, bool isVentusKnockback = false)
         {
             if (IsKnockbackImmune) return;
-            _externalPullVel = Vector3.ClampMagnitude(_externalPullVel + pullVelocity, 16f);
+            // Em superfície congelada (Frozen), knockback de Ventus é amplificado em 1.8x!
+            bool onIce = IsStandingOnFrozenSurface ||
+                         (VoxelSurfaceStateManager.Instance != null &&
+                          VoxelSurfaceStateManager.Instance.GetSurfaceStateAt(transform.position - Vector3.up * 0.15f) == SurfaceState.Frozen);
+            if (isVentusKnockback && onIce)
+                pullVelocity *= 1.8f;
+
+            _externalPullVel = Vector3.ClampMagnitude(_externalPullVel + pullVelocity, 22f);
+        }
+
+        private void Update()
+        {
+            // Em modo offline (sem NetworkRunner), mantém visuais de Frozen/Blind e câmera local sincronizados no Update
+            if (!IsNetworkedActive)
+            {
+                SyncElementalStatusVisuals();
+                if (_cameraController != null)
+                {
+                    _cameraController.PollLocalInput();
+                    Vector3 shakeOffset = SpellCameraFeedback.LocalInstance != null ? SpellCameraFeedback.LocalInstance.CurrentShakeOffset : Vector3.zero;
+                    _cameraController.UpdateCameraPose(_localYaw, _localPitch, Time.deltaTime, instant: false, shakeLocalOffset: shakeOffset);
+                }
+            }
+        }
+
+        private void SyncElementalStatusVisuals()
+        {
+            bool curFrozen = IsFrozen;
+            if (_lastFrozenVisual != curFrozen)
+            {
+                _lastFrozenVisual = curFrozen;
+                SetIceBlockVisual(curFrozen);
+            }
+
+            bool curBlinded = IsBlinded;
+            if (_lastBlindedVisual != curBlinded)
+            {
+                _lastBlindedVisual = curBlinded;
+                SetBlindOverlayVisual(curBlinded);
+                SetBlindHeadVisual(curBlinded);
+            }
+
+            bool curBurning = _combatant != null && _combatant.IsBurning;
+            if (_lastBurningVisual != curBurning)
+            {
+                _lastBurningVisual = curBurning;
+                SetBurnStatusVisual(curBurning);
+            }
+
+            bool curStunned = IsStunned;
+            if (_lastStunnedVisual != curStunned)
+            {
+                _lastStunnedVisual = curStunned;
+                SetStunStatusVisual(curStunned);
+            }
+
+            bool curWet = _combatant != null && _combatant.IsWet;
+            if (_lastWetVisual != curWet)
+            {
+                _lastWetVisual = curWet;
+                SetWetStatusVisual(curWet);
+            }
+
+            if (_stunStatusVfx != null && _stunStatusVfx.activeSelf)
+                _stunStatusVfx.transform.Rotate(0f, 260f * Time.deltaTime, 0f, Space.Self);
+
+            // Atualiza barra de vida flutuante de outros jogadores em tempo real
+            if (_remoteHpFill != null && _combatant != null && _combatant.MaxHP > 0.01f)
+            {
+                float ratio = Mathf.Clamp01(_combatant.CurrentHP / _combatant.MaxHP);
+                _remoteHpFill.fillAmount = ratio;
+                _remoteHpFill.color = ratio > 0.5f
+                    ? new Color(0.24f, 0.90f, 0.42f, 0.95f)
+                    : (ratio > 0.25f ? new Color(1.0f, 0.78f, 0.18f, 0.95f) : new Color(0.95f, 0.22f, 0.24f, 0.95f));
+            }
+        }
+
+        private void SetBurnStatusVisual(bool active)
+        {
+            if (active && _burnStatusVfx == null)
+            {
+                _burnStatusVfx = CreateStatusParticleRig("StatusVfx_Burning", new Vector3(0f, 0.9f, 0f),
+                    new Color(1.0f, 0.42f, 0.08f, 0.90f), speedMin: 1.2f, speedMax: 2.6f, grav: -0.35f, size: 0.34f);
+            }
+            if (_burnStatusVfx != null) _burnStatusVfx.SetActive(active);
+        }
+
+        private void SetWetStatusVisual(bool active)
+        {
+            if (active && _wetStatusVfx == null)
+            {
+                _wetStatusVfx = CreateStatusParticleRig("StatusVfx_Wet", new Vector3(0f, 1.15f, 0f),
+                    new Color(0.22f, 0.72f, 1.0f, 0.85f), speedMin: 0.2f, speedMax: 0.6f, grav: 0.75f, size: 0.16f);
+            }
+            if (_wetStatusVfx != null) _wetStatusVfx.SetActive(active);
+        }
+
+        private void SetStunStatusVisual(bool active)
+        {
+            if (active && _stunStatusVfx == null)
+            {
+                _stunStatusVfx = new GameObject("StatusVfx_StunHalo");
+                _stunStatusVfx.transform.SetParent(transform, false);
+                _stunStatusVfx.transform.localPosition = new Vector3(0f, 2.25f, 0f);
+                Material mat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+                Color gold = new Color(1.0f, 0.94f, 0.24f, 1f);
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = i * 90f * Mathf.Deg2Rad;
+                    GameObject star = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    Destroy(star.GetComponent<Collider>());
+                    star.transform.SetParent(_stunStatusVfx.transform, false);
+                    star.transform.localPosition = new Vector3(Mathf.Cos(a) * 0.48f, 0f, Mathf.Sin(a) * 0.48f);
+                    star.transform.localScale = Vector3.one * 0.14f;
+                    star.transform.localRotation = Quaternion.Euler(45f, i * 45f, 45f);
+                    Renderer r = star.GetComponent<Renderer>();
+                    if (r != null)
+                    {
+                        r.sharedMaterial = mat;
+                        SpellElementFlyweight.ApplyColorWithPropertyBlock(r, gold, gold * 2.0f);
+                    }
+                }
+            }
+            if (_stunStatusVfx != null) _stunStatusVfx.SetActive(active);
+        }
+
+        private void SetBlindHeadVisual(bool active)
+        {
+            if (active && _blindHeadVfx == null)
+            {
+                _blindHeadVfx = CreateStatusParticleRig("StatusVfx_Blinded", new Vector3(0f, 1.65f, 0f),
+                    new Color(0.32f, 0.06f, 0.48f, 0.82f), speedMin: 0.15f, speedMax: 0.45f, grav: -0.05f, size: 0.42f);
+            }
+            if (_blindHeadVfx != null) _blindHeadVfx.SetActive(active);
+        }
+
+        private GameObject CreateStatusParticleRig(string goName, Vector3 localPos, Color col, float speedMin, float speedMax, float grav, float size)
+        {
+            GameObject go = new GameObject(goName);
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = localPos;
+            ParticleSystem ps = go.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.85f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(speedMin, speedMax);
+            main.startSize = new ParticleSystem.MinMaxCurve(size * 0.7f, size * 1.2f);
+            main.startColor = col;
+            main.gravityModifier = grav;
+            main.maxParticles = 24;
+            var em = ps.emission;
+            em.rateOverTime = 18f;
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Sphere;
+            sh.radius = 0.48f;
+            ParticleSystemRenderer psr = go.GetComponent<ParticleSystemRenderer>();
+            if (psr != null) psr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+            return go;
+        }
+
+        private void SetIceBlockVisual(bool active)
+        {
+            if (active && _iceBlockVisual == null)
+            {
+                _iceBlockVisual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                _iceBlockVisual.name = "FrozenIceBlockVisual";
+                Collider c = _iceBlockVisual.GetComponent<Collider>();
+                if (c != null) Destroy(c);
+                _iceBlockVisual.transform.SetParent(transform, false);
+                _iceBlockVisual.transform.localPosition = new Vector3(0f, 1.0f, 0f);
+                _iceBlockVisual.transform.localScale = new Vector3(1.25f, 2.15f, 1.25f);
+                Renderer r = _iceBlockVisual.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: false);
+                    SpellElementFlyweight.ApplyColorWithPropertyBlock(r, new Color(0.55f, 0.92f, 1.0f, 0.48f));
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
+            if (_iceBlockVisual != null)
+                _iceBlockVisual.SetActive(active);
+        }
+
+        private void SetBlindOverlayVisual(bool active)
+        {
+            // Overlay escuro na câmera apenas para o jogador local (ou em testes offline)
+            bool isLocal = !IsNetworkedActive || HasStateAuthority || (Object != null && Object.HasInputAuthority);
+            if (!isLocal) return;
+
+            if (active && _blindOverlayCanvas == null)
+            {
+                _blindOverlayCanvas = new GameObject("UmbraBlindOverlayCanvas", typeof(Canvas));
+                _blindOverlayCanvas.transform.SetParent(transform, false);
+                Canvas canvas = _blindOverlayCanvas.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.sortingOrder = 120;
+
+                GameObject imgGo = new GameObject("UmbraBlindVignette", typeof(RectTransform), typeof(Image));
+                imgGo.transform.SetParent(_blindOverlayCanvas.transform, false);
+                RectTransform rt = imgGo.GetComponent<RectTransform>();
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+
+                Image img = imgGo.GetComponent<Image>();
+                img.color = new Color(0.03f, 0.01f, 0.06f, 0.93f);
+                img.raycastTarget = false;
+            }
+
+            if (_blindOverlayCanvas != null)
+                _blindOverlayCanvas.SetActive(active);
         }
 
         private void ApplyStealthVisual(bool stealthed)
@@ -928,8 +1325,208 @@ namespace MagicWorld.Networking
 
         public void ApplyFreezeAuthoritative(float duration)
         {
+            float clamped = Mathf.Clamp(duration, 0.5f, 6f);
+            if (IsNetworkedActive)
+            {
+                if (!HasStateAuthority) return;
+                FreezeTimer = TickTimer.CreateFromSeconds(Runner, clamped);
+                ChillStacksNet = 0;
+            }
+            else
+            {
+                _localFreezeUntil = Time.time + clamped;
+                _localChillStacks = 0;
+            }
+            SyncElementalStatusVisuals();
+        }
+
+        /// <summary>
+        /// Acumula cargas de frio (Glacies): 3 acúmulos congelam por 2.5s;
+        /// se o alvo estiver Molhado (Aqua), congela instantaneamente em 1 único hit!
+        /// </summary>
+        public void RequestApplyChillStack(bool targetIsWet = false, float freezeDuration = 2.5f)
+        {
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    ApplyChillStackLocal(targetIsWet, freezeDuration);
+                else
+                    RPC_ApplyChillStack(targetIsWet, freezeDuration);
+            }
+            else
+            {
+                ApplyChillStackLocal(targetIsWet, freezeDuration);
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ApplyChillStack(NetworkBool targetIsWet, float freezeDuration)
+        {
             if (!HasStateAuthority) return;
-            FreezeTimer = TickTimer.CreateFromSeconds(Runner, Mathf.Clamp(duration, 0.5f, 6f));
+            ApplyChillStackLocal((bool)targetIsWet, freezeDuration);
+        }
+
+        private void ApplyChillStackLocal(bool targetIsWet, float freezeDuration)
+        {
+            bool isWet = targetIsWet || (_combatant != null && _combatant.IsWet);
+            if (isWet)
+            {
+                if (_combatant != null) _combatant.CleanseWet();
+                ApplyFreezeAuthoritative(freezeDuration);
+                return;
+            }
+
+            if (IsNetworkedActive && HasStateAuthority)
+            {
+                if (Time.time >= _localChillDecayAt) ChillStacksNet = 0;
+                ChillStacksNet++;
+                _localChillDecayAt = Time.time + 5.0f;
+                if (ChillStacksNet >= 3)
+                    ApplyFreezeAuthoritative(freezeDuration);
+            }
+            else
+            {
+                if (Time.time >= _localChillDecayAt) _localChillStacks = 0;
+                _localChillStacks++;
+                _localChillDecayAt = Time.time + 5.0f;
+                if (_localChillStacks >= 3)
+                    ApplyFreezeAuthoritative(freezeDuration);
+            }
+        }
+
+        public void RequestBreakFreeze()
+        {
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    BreakFreezeLocal();
+                else
+                    RPC_BreakFreeze();
+            }
+            else
+            {
+                BreakFreezeLocal();
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_BreakFreeze()
+        {
+            if (!HasStateAuthority) return;
+            BreakFreezeLocal();
+        }
+
+        private void BreakFreezeLocal()
+        {
+            _localFreezeUntil = 0f;
+            _localChillStacks = 0;
+            if (IsNetworkedActive && HasStateAuthority)
+            {
+                FreezeTimer = default;
+                ChillStacksNet = 0;
+            }
+            SyncElementalStatusVisuals();
+        }
+
+        public void RequestApplyBlind(float duration = 3.0f)
+        {
+            float clamped = Mathf.Clamp(duration, 0.5f, 8f);
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    ApplyBlindLocal(clamped);
+                else
+                    RPC_ApplyBlind(clamped);
+            }
+            else
+            {
+                ApplyBlindLocal(clamped);
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ApplyBlind(float duration)
+        {
+            if (!HasStateAuthority) return;
+            ApplyBlindLocal(Mathf.Clamp(duration, 0.5f, 8f));
+        }
+
+        private void ApplyBlindLocal(float duration)
+        {
+            if (IsNetworkedActive && HasStateAuthority)
+                BlindTimer = TickTimer.CreateFromSeconds(Runner, duration);
+            else
+                _localBlindUntil = Time.time + duration;
+            SyncElementalStatusVisuals();
+        }
+
+        public void ClearBlind()
+        {
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    ClearBlindLocal();
+                else
+                    RPC_ClearBlind();
+            }
+            else
+            {
+                ClearBlindLocal();
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ClearBlind()
+        {
+            if (!HasStateAuthority) return;
+            ClearBlindLocal();
+        }
+
+        private void ClearBlindLocal()
+        {
+            _localBlindUntil = 0f;
+            if (IsNetworkedActive && HasStateAuthority)
+                BlindTimer = default;
+            SyncElementalStatusVisuals();
+        }
+
+        public void RequestApplyStun(float duration = 0.8f)
+        {
+            float clamped = Mathf.Clamp(duration, 0.2f, 4f);
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    ApplyStunLocal(clamped);
+                else
+                    RPC_ApplyStun(clamped);
+            }
+            else
+            {
+                ApplyStunLocal(clamped);
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ApplyStun(float duration)
+        {
+            if (!HasStateAuthority) return;
+            ApplyStunLocal(Mathf.Clamp(duration, 0.2f, 4f));
+        }
+
+        private void ApplyStunLocal(float duration)
+        {
+            if (IsNetworkedActive && HasStateAuthority)
+                StunTimer = TickTimer.CreateFromSeconds(Runner, duration);
+            else
+                _localStunUntil = Time.time + duration;
+
+            // Interrompe canalizações ativas (Feixes Flux e QuadraProjector) ao ser atordoado!
+            CombatantIdentity myId = _combatant != null ? _combatant.Identity : GetComponent<CombatantIdentity>();
+            if (myId != null)
+            {
+                MagicWorld.Magic.Execution.ChanneledBeamController.InterruptForOwner(myId);
+                MagicWorld.Magic.Execution.QuadraProjectorBehaviour.InterruptForOwner(myId);
+            }
         }
 
         public void TeleportAuthoritative(Vector3 targetPos)
@@ -993,19 +1590,25 @@ namespace MagicWorld.Networking
                 ? new Color(1.0f, 0.65f, 0.28f)
                 : new Color(0.95f, 0.80f, 0.30f);
 
-            // Corpo voxel completo (para locais, oculta cabeça/chapéu/cabelo para não bloquear câmera em 1ª pessoa)
+            // Corpo voxel completo (inclui cajado na mão para suportar alternância 1ª ↔ 3ª pessoa na visão local!)
             _bodyAnimator = BlockyHumanoidBuilder.BuildFromProfile(
                 transform,
                 "MageBodyRig",
                 profile,
                 robeColor,
                 accentColor,
-                hideHeadForFirstPerson: isLocal,
-                includeStaffInHand: !isLocal,
+                hideHeadForFirstPerson: isLocal && !IsThirdPersonCamera,
+                includeStaffInHand: true,
                 rootOffsetY: 0f);
             _bodyVisualRoot = _bodyAnimator != null ? _bodyAnimator.gameObject : null;
+            _thirdPersonStaffRoot = (_bodyAnimator != null && _bodyAnimator.RightArmPivot != null)
+                ? (_bodyAnimator.RightArmPivot.Find("HeldBlockyStaff")?.gameObject ?? FindHeldStaffChild(_bodyAnimator.RightArmPivot))
+                : null;
+            _thirdPersonStaffTip = _thirdPersonStaffRoot != null
+                ? _thirdPersonStaffRoot.transform.Find("ThirdPersonStaffTip")
+                : null;
 
-            // Grimório 3D na mão esquerda do modelo em 3ª pessoa (visível aos outros jogadores em rede)
+            // Grimório 3D na mão esquerda do modelo em 3ª pessoa (visível aos outros jogadores em rede e ao local em 3ª pessoa)
             if (_bodyAnimator != null && _bodyAnimator.LeftArmPivot != null)
             {
                 _thirdPersonBook = BlockyGrimoireBook.BuildUnder(_bodyAnimator.LeftArmPivot, isFirstPerson: false);
@@ -1030,7 +1633,8 @@ namespace MagicWorld.Networking
                 }
 
                 Transform tip = BlockyStaffBuilder.BuildFirstPersonStaff(pivot, profile.staffIndex, out _firstPersonStaffRoot);
-                _firstPersonStaffAnimator = pivot.GetComponent<FirstPersonStaffAnimator>() ?? pivot.gameObject.AddComponent<FirstPersonStaffAnimator>();
+                _firstPersonStaffAnimator = pivot.GetComponent<FirstPersonStaffAnimator>();
+                if (_firstPersonStaffAnimator == null) _firstPersonStaffAnimator = pivot.gameObject.AddComponent<FirstPersonStaffAnimator>();
                 _firstPersonStaffAnimator.CaptureBasePose();
                 if (_firstPersonStaffRoot != null && SpellCameraFeedback.LocalInstance != null)
                     SpellCameraFeedback.LocalInstance.BindStaff(_firstPersonStaffRoot.transform);
@@ -1041,6 +1645,8 @@ namespace MagicWorld.Networking
                     spellSpawnPoint.localPosition = Vector3.zero;
                     spellSpawnPoint.localRotation = Quaternion.identity;
                 }
+
+                ApplyLocalCameraPerspectiveVisuals(IsThirdPersonCamera);
             }
 
             // Placa de nome flutuante colorida por Time A/B apenas para jogadores remotos
@@ -1048,6 +1654,47 @@ namespace MagicWorld.Networking
             {
                 EnsureNameplate(profile.mageName, team);
             }
+        }
+
+        /// <summary>
+        /// Alterna visibilidade do viewmodel (1ª pessoa) vs corpo completo do mago (3ª pessoa) apenas para o jogador local.
+        /// </summary>
+        public void ApplyLocalCameraPerspectiveVisuals(bool thirdPerson)
+        {
+            if (_firstPersonStaffRoot != null)
+                _firstPersonStaffRoot.SetActive(!thirdPerson);
+            if (_firstPersonBook != null)
+                _firstPersonBook.gameObject.SetActive(!thirdPerson);
+
+            if (_bodyVisualRoot != null)
+            {
+                Renderer[] bodyRends = _bodyVisualRoot.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < bodyRends.Length; i++)
+                {
+                    if (bodyRends[i] == null) continue;
+                    bodyRends[i].shadowCastingMode = thirdPerson
+                        ? UnityEngine.Rendering.ShadowCastingMode.On
+                        : UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                }
+            }
+
+            if (_bodyAnimator != null)
+                _bodyAnimator.SetFirstPersonHeadHidden(!thirdPerson);
+            if (_thirdPersonStaffRoot != null)
+                _thirdPersonStaffRoot.SetActive(thirdPerson);
+            if (_thirdPersonBook != null)
+                _thirdPersonBook.gameObject.SetActive(thirdPerson);
+        }
+
+        private static GameObject FindHeldStaffChild(Transform rightArmPivot)
+        {
+            for (int i = 0; i < rightArmPivot.childCount; i++)
+            {
+                Transform child = rightArmPivot.GetChild(i);
+                if (child.name.IndexOf("Staff", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    return child.gameObject;
+            }
+            return null;
         }
 
         private void EnsureNameplate(string displayName, TeamId team)
@@ -1060,21 +1707,45 @@ namespace MagicWorld.Networking
                 Canvas canvas = _nameplateRoot.AddComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
                 RectTransform rt = _nameplateRoot.GetComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(220f, 44f);
+                rt.sizeDelta = new Vector2(220f, 62f);
                 rt.localScale = Vector3.one * 0.01f;
                 _nameplateRoot.AddComponent<Billboard>();
 
                 GameObject txtGo = new GameObject("NameText", typeof(RectTransform));
                 txtGo.transform.SetParent(_nameplateRoot.transform, false);
                 RectTransform tr = txtGo.GetComponent<RectTransform>();
-                tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
+                tr.anchorMin = new Vector2(0f, 0.36f); tr.anchorMax = Vector2.one;
                 tr.offsetMin = Vector2.zero; tr.offsetMax = Vector2.zero;
 
                 TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
-                tmp.fontSize = 26f;
+                tmp.fontSize = 25f;
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.alignment = TextAlignmentOptions.Center;
                 _nameplateText = tmp;
+
+                // Barra de vida flutuante dos outros jogadores
+                GameObject hpBg = new GameObject("RemoteHpBg", typeof(RectTransform), typeof(Image));
+                hpBg.transform.SetParent(_nameplateRoot.transform, false);
+                RectTransform bgRt = hpBg.GetComponent<RectTransform>();
+                bgRt.anchorMin = new Vector2(0.08f, 0.05f);
+                bgRt.anchorMax = new Vector2(0.92f, 0.30f);
+                bgRt.offsetMin = Vector2.zero;
+                bgRt.offsetMax = Vector2.zero;
+                hpBg.GetComponent<Image>().color = new Color(0.06f, 0.07f, 0.11f, 0.88f);
+
+                GameObject hpFill = new GameObject("RemoteHpFill", typeof(RectTransform), typeof(Image));
+                hpFill.transform.SetParent(hpBg.transform, false);
+                RectTransform fillRt = hpFill.GetComponent<RectTransform>();
+                fillRt.anchorMin = Vector2.zero;
+                fillRt.anchorMax = Vector2.one;
+                fillRt.offsetMin = new Vector2(2f, 2f);
+                fillRt.offsetMax = new Vector2(-2f, -2f);
+                Image fillImg = hpFill.GetComponent<Image>();
+                fillImg.color = new Color(0.24f, 0.90f, 0.42f, 0.95f);
+                fillImg.type = Image.Type.Filled;
+                fillImg.fillMethod = Image.FillMethod.Horizontal;
+                fillImg.fillAmount = 1f;
+                _remoteHpFill = fillImg;
             }
 
             if (_nameplateText != null)

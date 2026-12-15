@@ -85,9 +85,25 @@ namespace MagicWorld.Magic.Execution
                 return;
             }
 
-            // 4. Reação elemental entre duas magias opostas/combináveis (ex: Aqua + Ignis -> Nebula)
+            // 4. Reação elemental entre duas magias opostas/combináveis (Química de Mundo: Ignis + Aqua/Glacies -> Nuvem de Vapor Nebula)
             if (Profile != null && otherSpell.Profile != null)
             {
+                bool isThermalSteamClash =
+                    (IsFireProfile(Profile) && IsWaterOrIceProfile(otherSpell.Profile)) ||
+                    (IsWaterOrIceProfile(Profile) && IsFireProfile(otherSpell.Profile));
+
+                if (isThermalSteamClash)
+                {
+                    HasCollided = true;
+                    otherSpell.HasCollided = true;
+                    Vector3 mid = (transform.position + otherSpell.transform.position) * 0.5f;
+                    SpawnSteamCloudVisual(mid, radius: 4.2f, duration: 4.5f);
+                    OnSpellCollided?.Invoke(otherSpell);
+                    Destroy(otherSpell.gameObject);
+                    Destroy(gameObject);
+                    return;
+                }
+
                 ElementalFusion clash = ElementalFusionResolver.ResolveFusion(Profile.BaseElement, otherSpell.Profile.BaseElement);
                 if (clash != ElementalFusion.None)
                 {
@@ -102,6 +118,48 @@ namespace MagicWorld.Magic.Execution
                     Destroy(gameObject);
                 }
             }
+        }
+
+        private static bool IsFireProfile(ResolvedElementProfile p)
+        {
+            return p != null && (p.BaseElement == MagicElement.Ignis || p.CreatesMagma || p.Fusion == ElementalFusion.Inferna || p.Fusion == ElementalFusion.Solis);
+        }
+
+        private static bool IsWaterOrIceProfile(ResolvedElementProfile p)
+        {
+            return p != null && (p.BaseElement == MagicElement.Aqua || p.FreezesTarget || p.Fusion == ElementalFusion.Glacies);
+        }
+
+        public static GameObject SpawnSteamCloudVisual(Vector3 center, float radius = 4.2f, float duration = 4.5f)
+        {
+            GameObject steam = new GameObject("NebulaSteamCloud");
+            steam.transform.position = center;
+            steam.AddComponent<MagicWorld.World.EnvironmentalCloudTag>();
+
+            ParticleSystem ps = steam.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(1.4f, 2.2f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.4f, 1.2f);
+            main.startSize = new ParticleSystem.MinMaxCurve(radius * 0.45f, radius * 0.80f);
+            main.startColor = new Color(0.88f, 0.93f, 0.98f, 0.52f);
+            main.maxParticles = 32;
+
+            var em = ps.emission;
+            em.rateOverTime = 16f;
+
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Sphere;
+            sh.radius = radius * 0.55f;
+
+            ParticleSystemRenderer psr = steam.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.sharedMaterial = MagicWorld.Magic.Visuals.SpellElementFlyweight.GetSharedParticlesMaterial(additive: false);
+            }
+
+            Destroy(steam, duration);
+            return steam;
         }
 
         public void TriggerTrapFromSpell(SpellCollisionVolume incoming)

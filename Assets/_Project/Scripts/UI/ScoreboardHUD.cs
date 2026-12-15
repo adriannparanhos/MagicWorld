@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using System.Text;
+using MagicWorld.Magic.UI;
 using MagicWorld.Menu;
 using MagicWorld.Networking;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace MagicWorld.UI
@@ -18,6 +20,7 @@ namespace MagicWorld.UI
     {
         public static ScoreboardHUD Instance { get; private set; }
 
+        private GameObject _topScoreBar;
         private TMP_Text _topScoreText;
         private GameObject _respawnBanner;
         private TMP_Text _respawnCountdownText;
@@ -60,9 +63,23 @@ namespace MagicWorld.UI
 
         private void Update()
         {
+            UpdateScoreboardTabVisibility();
             UpdateRespawnOverlay();
             UpdateVictoryState();
             UpdateHitmarker();
+        }
+
+        private void UpdateScoreboardTabVisibility()
+        {
+            if (_topScoreBar == null) return;
+            bool grimoireOpen = GrimoirePageController.Instance != null && GrimoirePageController.Instance.IsOpen;
+            bool tabHeld = !grimoireOpen && Keyboard.current != null && Keyboard.current.tabKey.isPressed;
+            bool show = tabHeld && !IsVictoryVisible;
+            if (_topScoreBar.activeSelf != show)
+            {
+                _topScoreBar.SetActive(show);
+                if (show) RefreshScoreboard();
+            }
         }
 
         public void TriggerHitmarker(bool wasKill, float damageAmount)
@@ -98,20 +115,21 @@ namespace MagicWorld.UI
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
 
-            // 1. BARRA DE PLACAR NO TOPO DA TELA
-            GameObject topBar = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "TopScoreboardBar",
-                new Vector2(0.16f, 0.935f), new Vector2(0.84f, 0.992f),
-                new Color(0.043f, 0.063f, 0.125f, 0.86f), MenuUIHelpers.GoldAccent, cornerOrnaments: false);
-            Image topImg = topBar.GetComponent<Image>();
+            // 1. BARRA DE PLACAR (EXIBIDA APENAS AO SEGURAR TAB)
+            _topScoreBar = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "TopScoreboardBar",
+                new Vector2(0.20f, 0.875f), new Vector2(0.80f, 0.965f),
+                new Color(0.043f, 0.063f, 0.125f, 0.92f), MenuUIHelpers.GoldAccent, cornerOrnaments: true);
+            Image topImg = _topScoreBar.GetComponent<Image>();
             if (topImg != null) topImg.raycastTarget = false;
 
-            _topScoreText = MenuUIHelpers.CreateLabel(topBar.transform, "META: 5 ABATES  |  Aguardando jogadores...",
-                20f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, 44f);
+            _topScoreText = MenuUIHelpers.CreateLabel(_topScoreBar.transform, "META: 5 ABATES  |  Aguardando jogadores...",
+                21f, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, 54f);
             RectTransform topTxtRt = _topScoreText.GetComponent<RectTransform>();
             topTxtRt.anchorMin = Vector2.zero;
             topTxtRt.anchorMax = Vector2.one;
-            topTxtRt.offsetMin = new Vector2(16f, 4f);
-            topTxtRt.offsetMax = new Vector2(-16f, -4f);
+            topTxtRt.offsetMin = new Vector2(18f, 6f);
+            topTxtRt.offsetMax = new Vector2(-18f, -6f);
+            _topScoreBar.SetActive(false);
 
             // 2. OVERLAY DE RESPAWN (20s)
             _respawnBanner = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "RespawnCountdownBanner",

@@ -32,8 +32,8 @@ namespace MagicWorld.Magic.Core
     {
         public byte CircleCount;
         public byte OuterTrigger;
-        public byte IsLinked;
-        public byte CombineMode;
+        public byte CombineMode; // Link 0 -> 1
+        public byte Link12;      // Link 1 -> 2
 
         public byte C0Shape;
         public byte C0Element;
@@ -66,8 +66,8 @@ namespace MagicWorld.Magic.Core
             int count = Mathf.Clamp(bp.circles.Count, 1, SpellBlueprint.MaxCircles);
             net.CircleCount = (byte)count;
             net.OuterTrigger = (byte)bp.outerTrigger;
-            net.IsLinked = bp.isLinked ? (byte)1 : (byte)0;
-            net.CombineMode = (byte)bp.combineMode;
+            net.CombineMode = (byte)bp.GetLinkMode(0);
+            net.Link12 = (byte)bp.GetLinkMode(1);
 
             MagicCircleData c0 = bp.circles[0];
             net.C0Shape = (byte)c0.shape;
@@ -106,8 +106,8 @@ namespace MagicWorld.Magic.Core
             SpellBlueprint bp = new SpellBlueprint
             {
                 outerTrigger = (OuterRingTrigger)OuterTrigger,
-                isLinked = IsLinked != 0,
                 combineMode = (CircleCombineMode)CombineMode,
+                secondaryCombineMode = (CircleCombineMode)Link12,
                 circles = new List<MagicCircleData>(count)
             };
 
@@ -160,10 +160,31 @@ namespace MagicWorld.Magic.Core
 
         public List<MagicCircleData> circles = new List<MagicCircleData>();
         public OuterRingTrigger outerTrigger = OuterRingTrigger.Clavis;
-        public bool isLinked = true;
-        public CircleCombineMode combineMode = CircleCombineMode.Fusion;
+        public CircleCombineMode combineMode = CircleCombineMode.Fusion;          // Conector C0 -> C1 (link01)
+        public CircleCombineMode secondaryCombineMode = CircleCombineMode.Fusion; // Conector C1 -> C2 (link12)
+
+        public CircleCombineMode GetLinkMode(int linkIndex)
+        {
+            return linkIndex <= 0 ? combineMode : secondaryCombineMode;
+        }
+
+        public void SetLinkMode(int linkIndex, CircleCombineMode mode)
+        {
+            if (linkIndex <= 0)
+            {
+                combineMode = mode;
+                // Quando link01 é Host, por padrão link12 funde C1+C2 automaticamente no payload (exceto se o jogador escolher outro link depois)
+                if (mode == CircleCombineMode.Host && ( circles == null || circles.Count <= 2 ))
+                    secondaryCombineMode = CircleCombineMode.Fusion;
+            }
+            else
+            {
+                secondaryCombineMode = mode;
+            }
+        }
 
         public bool IsEmpty => circles == null || circles.Count == 0;
+        public bool HasMultipleCircles => circles != null && circles.Count > 1;
 
         public MagicCircleData PrimaryCircle
         {
@@ -179,7 +200,8 @@ namespace MagicWorld.Magic.Core
             SpellBlueprint bp = new SpellBlueprint
             {
                 outerTrigger = OuterRingTrigger.Clavis,
-                isLinked = true
+                combineMode = CircleCombineMode.Fusion,
+                secondaryCombineMode = CircleCombineMode.Fusion
             };
             bp.circles.Add(new MagicCircleData());
             return bp;
@@ -190,17 +212,22 @@ namespace MagicWorld.Magic.Core
             if (circles == null) circles = new List<MagicCircleData>();
             if (circles.Count == 0) circles.Add(new MagicCircleData());
             while (circles.Count > MaxCircles) circles.RemoveAt(circles.Count - 1);
-            if (circles.Count <= 1) isLinked = false;
+            if ((byte)combineMode > (byte)CircleCombineMode.Host) combineMode = CircleCombineMode.Fusion;
+            if ((byte)secondaryCombineMode > (byte)CircleCombineMode.Host) secondaryCombineMode = CircleCombineMode.Fusion;
 
             for (int i = 0; i < circles.Count; i++)
             {
                 MagicCircleData c = circles[i];
+                if ((byte)c.shape > (byte)InvocationShape.Custos) c.shape = InvocationShape.Trias;
+                if ((byte)c.trajectory > (byte)SpellTrajectory.Redeo) c.trajectory = SpellTrajectory.Vor;
+                if ((byte)c.effectMode > (byte)SpellEffectMode.Muta) c.effectMode = SpellEffectMode.Fragor;
+
                 if (c.shape == InvocationShape.Penta && c.location == CastLocation.Locus)
                 {
                     // Penta nunca sai do cajado (Locus); padrão seguro é Surgo (do chão p/ cima)
                     c.location = CastLocation.Surgo;
                 }
-                else if (c.shape == InvocationShape.Saltus || c.shape == InvocationShape.Gladius)
+                else if (c.shape == InvocationShape.Saltus)
                 {
                     c.location = CastLocation.Locus;
                 }
@@ -216,8 +243,8 @@ namespace MagicWorld.Magic.Core
             SpellBlueprint copy = new SpellBlueprint
             {
                 outerTrigger = outerTrigger,
-                isLinked = isLinked,
                 combineMode = combineMode,
+                secondaryCombineMode = secondaryCombineMode,
                 circles = new List<MagicCircleData>(circles != null ? circles.Count : 0)
             };
             if (circles != null)

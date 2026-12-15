@@ -30,6 +30,53 @@ namespace MagicWorld.UI
             _healthProvider = healthProviderSource as IHealthProvider;
             _manaProvider = manaProviderSource as IManaProvider;
             _spellProvider = spellProviderSource as ISpellCooldownProvider;
+            ApplyCustomBarFrames();
+        }
+
+        private void ApplyCustomBarFrames()
+        {
+            Sprite frameSprite = Resources.Load<Sprite>("UI/UI_Bar_Frame_Empty");
+            if (frameSprite == null)
+            {
+                Texture2D tex = Resources.Load<Texture2D>("UI/UI_Bar_Frame_Empty");
+                if (tex != null)
+                    frameSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+            }
+            if (frameSprite == null) return;
+
+            AttachFrameToBar(healthFillImage, healthValueText, frameSprite, "HpBarFrameOverlay");
+            AttachFrameToBar(manaFillImage, manaValueText, frameSprite, "MpBarFrameOverlay");
+        }
+
+        private static void AttachFrameToBar(Image fillImg, Text valueText, Sprite frameSprite, string frameName)
+        {
+            if (fillImg == null || fillImg.transform.parent == null) return;
+            Transform barRoot = fillImg.transform.parent;
+
+            // Ajusta levemente o preenchimento interno para encaixar dentro da moldura metálica
+            RectTransform fillRt = fillImg.rectTransform;
+            fillRt.offsetMin = new Vector2(8f, 5f);
+            fillRt.offsetMax = new Vector2(-8f, -5f);
+
+            Transform existing = barRoot.Find(frameName);
+            GameObject frameGo = existing != null ? existing.gameObject : new GameObject(frameName, typeof(RectTransform), typeof(Image));
+            if (existing == null) frameGo.transform.SetParent(barRoot, false);
+
+            RectTransform fRt = frameGo.GetComponent<RectTransform>();
+            fRt.anchorMin = Vector2.zero;
+            fRt.anchorMax = Vector2.one;
+            fRt.offsetMin = new Vector2(-4f, -4f);
+            fRt.offsetMax = new Vector2(4f, 4f);
+
+            Image fImg = frameGo.GetComponent<Image>();
+            fImg.sprite = frameSprite;
+            fImg.type = Image.Type.Sliced;
+            fImg.color = Color.white;
+            fImg.raycastTarget = false;
+
+            // Garante que o texto de HP/MP fique sempre por cima da moldura
+            if (valueText != null && valueText.transform.parent == barRoot)
+                valueText.transform.SetAsLastSibling();
         }
 
         public void RebindProviders(IHealthProvider hp, IManaProvider mp, ISpellCooldownProvider spells)

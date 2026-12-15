@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fusion;
 using MagicWorld.ArcaneLanguage;
@@ -5,6 +6,7 @@ using MagicWorld.Combat;
 using MagicWorld.Core;
 using MagicWorld.Magic.Audio;
 using MagicWorld.Magic.Core;
+using MagicWorld.Magic.Execution.Fields;
 using MagicWorld.Magic.Visuals;
 using MagicWorld.Networking;
 using MagicWorld.VoxelWorld;
@@ -25,7 +27,7 @@ namespace MagicWorld.Magic.Execution
     ///   6. Ventus: Totem de Vendaval emitindo rajadas que repelem inimigos e desviam projéteis
     ///   7. Gravis: Âncora Gravitacional puxando inimigos levemente e reduzindo a força de pulo
     /// </summary>
-    public sealed class SpellSentinel : MonoBehaviour
+    public sealed class SpellSentinel : MonoBehaviour, ISpellHost
     {
         public const int MaxActivePerPlayer = 2;
 
@@ -40,13 +42,35 @@ namespace MagicWorld.Magic.Execution
         private float _lifeTime;
         private float _elapsed;
         private float _actionTimer;
+        private int _hostEmissionIndex;
         private bool _exploded;
+        private bool _expiredNotified;
         private Transform _visualRoot;
 
+        public Transform HostTransform => transform;
         public CombatantIdentity Owner => _owner;
         public MagicElement Element => _circle != null ? _circle.element : MagicElement.None;
         public float LifeTime => _lifeTime;
         public float RemainingLifeTime => Mathf.Max(0f, _lifeTime - _elapsed);
+
+        public event Action<Vector3, Vector3> OnHostPulse;
+        public event Action<Vector3> OnHostExpired;
+
+        public Vector3 GetEmissionPoint(int index)
+        {
+            return transform.position + Vector3.up * 0.65f;
+        }
+
+        public Vector3 GetEmissionDirection(int index, Vector3 fallbackAim)
+        {
+            CombatantIdentity nearest = FindNearestEnemy(transform.position, _owner, 26f);
+            if (nearest != null)
+            {
+                Vector3 toEnemy = (nearest.transform.position + Vector3.up * 1.1f) - GetEmissionPoint(index);
+                if (toEnemy.sqrMagnitude > 0.01f) return toEnemy.normalized;
+            }
+            return fallbackAim.sqrMagnitude > 0.001f ? fallbackAim.normalized : transform.forward;
+        }
 
         public static int CountActiveForOwner(CombatantIdentity owner)
         {
@@ -82,6 +106,16 @@ namespace MagicWorld.Magic.Execution
             transform.position = ground + (isFloating ? Vector3.up * 2.1f : Vector3.zero);
 
             BuildSentinelVisual();
+            if ((_profile != null && _profile.PullsObjects) || _circle.element == MagicElement.Gravis)
+            {
+                GravityWellField grav = gameObject.AddComponent<GravityWellField>();
+                grav.ConfigureField(_profile, _owner, 6.2f, 12f, Vector3.zero, affectOwner: false);
+            }
+            else if (_circle.element == MagicElement.Ventus)
+            {
+                WindCurrentField wind = gameObject.AddComponent<WindCurrentField>();
+                wind.ConfigureField(_profile, _owner, 5.2f, 11f, Vector3.up, affectOwner: true);
+            }
             SpellAudioLibrary.PlayCast(_profile, transform.position);
         }
 
@@ -106,6 +140,11 @@ namespace MagicWorld.Magic.Execution
         private void OnDestroy()
         {
             ActiveSentinels.Remove(this);
+            if (!_expiredNotified)
+            {
+                _expiredNotified = true;
+                OnHostExpired?.Invoke(transform.position);
+            }
         }
 
         private void Update()
@@ -174,6 +213,16 @@ namespace MagicWorld.Magic.Execution
 
         private void TickStationarySentinel()
         {
+            // Se está em modo ISpellHost, dispara o Círculo N+1 acoplado a partir da sentinela!
+            if (OnHostPulse != null)
+            {
+                Vector3 emitPt = GetEmissionPoint(_hostEmissionIndex);
+                Vector3 emitDir = GetEmissionDirection(_hostEmissionIndex, transform.forward);
+                _hostEmissionIndex++;
+                OnHostPulse.Invoke(emitPt, emitDir);
+                return;
+            }
+
             switch (_circle.element)
             {
                 case MagicElement.Lux:
@@ -401,7 +450,7 @@ namespace MagicWorld.Magic.Execution
             CombatantIdentity best = null;
             float bestDistSq = maxDist * maxDist;
 
-            CombatantIdentity[] all = Object.FindObjectsByType<CombatantIdentity>();
+            CombatantIdentity[] all = UnityEngine.Object.FindObjectsByType<CombatantIdentity>();
             for (int i = 0; i < all.Length; i++)
             {
                 CombatantIdentity c = all[i];

@@ -34,11 +34,12 @@ namespace MagicWorld.Magic.UI
         private TMP_Text _optionsBodyText;
         private TMP_Text _footerHintText;
 
-        public const int TotalPages = 6;
+        public const int TotalPages = 4;
 
         private SpellBlueprint _draft;
         private int _currentCircleIndex; // 0..2
-        private int _currentPage = 1;    // 1..6
+        private int _currentPage = 1;    // 1..4 (1=Elementum, 2=Forma, 3=Modus, 4=Sigillum)
+        private bool _isFluxFormSelected; // Diferencia Forma [2] Flux (canalização elemental) de [1] Trias (projétil)
         private bool _isOpen;
         private bool _isDictionaryTab;
         private bool _dictionaryDeleteMode;
@@ -156,6 +157,7 @@ namespace MagicWorld.Magic.UI
                 _draft = SpellBlueprint.CreateDefault();
                 _currentCircleIndex = 0;
                 _currentPage = 1;
+                _isFluxFormSelected = false;
                 _isDictionaryTab = false;
                 _dictionaryDeleteMode = false;
                 RefreshOverlayText();
@@ -179,81 +181,84 @@ namespace MagicWorld.Magic.UI
 
             switch (_currentPage)
             {
-                case 1: // Elemento (1..7)
+                case 1: // 1. ELEMENTUM (1..7)
                     if (num < 1 || num > 7) return;
                     cur.element = (MagicElement)num; // Aqua=1 .. Gravis=7
-                    AdvancePage(2);
-                    break;
-
-                case 2: // Forma (1..7) — fluxo contextual inteligente!
-                    if (num < 1 || num > 7) return;
-                    cur.shape = (InvocationShape)(num - 1); // Orbis=0 .. Gladius=6
-                    if (cur.shape == InvocationShape.Orbis || cur.shape == InvocationShape.Saltus || cur.shape == InvocationShape.Gladius)
+                    // Atalho UX de Fusão/Empilhamento: herda Forma/Modo do círculo anterior e pula direto para Sigillum (Página 4)!
+                    if (IsCurrentCircleFusionLinked())
                     {
-                        // Orbis, Saltus e Gladius atuam no conjurador/corpo-a-corpo: pulam Trajetória (3) e Localização (4)
-                        cur.trajectory = SpellTrajectory.Vor;
-                        cur.location = CastLocation.Locus;
-                        AdvancePage(5);
-                    }
-                    else if (cur.shape == InvocationShape.Quadra || cur.shape == InvocationShape.Custos)
-                    {
-                        // Quadra e Custos pulam Trajetória (3) e vão para Localização contextual (4)
-                        cur.trajectory = SpellTrajectory.Vor;
-                        AdvancePage(4);
+                        MagicCircleData prev = _draft.circles[_currentCircleIndex - 1];
+                        cur.shape = prev.shape;
+                        cur.trajectory = prev.trajectory;
+                        cur.location = prev.location;
+                        cur.effectMode = prev.effectMode;
+                        _isFluxFormSelected = prev.shape == InvocationShape.Trias && prev.effectMode == SpellEffectMode.Flux;
+                        AdvancePage(TotalPages);
                     }
                     else
                     {
-                        AdvancePage(3);
+                        AdvancePage(2);
                     }
                     break;
 
-                case 3: // Trajetória (1..10: teclas 1-9 e 0) — apenas Trias/Penta
-                    if (num < 1 || num > 10) return;
-                    cur.trajectory = (SpellTrajectory)(num - 1); // Vor=0 .. Gyrus=9
+                case 2: // 2. FORMA (1..7: Trias, Flux, Penta, Quadra, Orbis, Saltus, Custos)
+                    if (num < 1 || num > 7) return;
+                    _isFluxFormSelected = false;
+                    switch (num)
+                    {
+                        case 1: // Trias (Projétil)
+                            cur.shape = InvocationShape.Trias;
+                            cur.location = CastLocation.Locus;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Pulsus;
+                            break;
+                        case 2: // Flux (Jorro / Canalização Elemental — física própria por elemento!)
+                            cur.shape = InvocationShape.Trias;
+                            cur.location = CastLocation.Locus;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Flux;
+                            _isFluxFormSelected = true;
+                            break;
+                        case 3: // Penta (Domínio / Área)
+                            cur.shape = InvocationShape.Penta;
+                            cur.location = CastLocation.Surgo;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Flux;
+                            break;
+                        case 4: // Quadra (Moldar Terreno / Estrutura)
+                            cur.shape = InvocationShape.Quadra;
+                            cur.location = CastLocation.Surgo;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Flux;
+                            break;
+                        case 5: // Orbis (Aura / Escudo)
+                            cur.shape = InvocationShape.Orbis;
+                            cur.location = CastLocation.Locus;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Flux;
+                            break;
+                        case 6: // Saltus (Mobilidade)
+                            cur.shape = InvocationShape.Saltus;
+                            cur.location = CastLocation.Locus;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Flux;
+                            break;
+                        case 7: // Custos (Sentinela)
+                            cur.shape = InvocationShape.Custos;
+                            cur.location = CastLocation.Locus;
+                            cur.trajectory = SpellTrajectory.Vor;
+                            cur.effectMode = SpellEffectMode.Pulsus;
+                            break;
+                    }
+                    AdvancePage(3);
+                    break;
+
+                case 3: // 3. MODUS (Modificador 100% Contextual — ZERO opções mortas!)
+                    if (!ApplyContextualModus(cur, num)) return;
                     AdvancePage(4);
                     break;
 
-                case 4: // Localização (Quadra/Custos: 1..2 | Penta: 1..3 Surgo/Cado/Circum | Trias: 1..4 Locus/Surgo/Cado/Circum)
-                    if (cur.shape == InvocationShape.Quadra || cur.shape == InvocationShape.Custos)
-                    {
-                        if (num < 1 || num > 2) return;
-                        cur.location = num == 1 ? CastLocation.Locus : CastLocation.Surgo;
-                        AdvancePage(5);
-                    }
-                    else if (cur.shape == InvocationShape.Penta)
-                    {
-                        if (num < 1 || num > 3) return;
-                        cur.location = num == 1 ? CastLocation.Surgo : (num == 2 ? CastLocation.Cado : CastLocation.Circum);
-                        AdvancePage(5);
-                    }
-                    else
-                    {
-                        if (num < 1 || num > 4) return;
-                        cur.location = (CastLocation)(num - 1); // Locus=0 .. Circum=3
-                        AdvancePage(5);
-                    }
-                    break;
-
-                case 5: // Efeito (Penta: 1..7 | Trias: 1..5 Flux/Pulsus/Fragor/Fissura/Muta | Outros: 1..3)
-                    if (cur.shape == InvocationShape.Penta)
-                    {
-                        if (num < 1 || num > 7) return;
-                        cur.effectMode = (SpellEffectMode)(num - 1); // Flux=0 .. Muta=6
-                    }
-                    else if (cur.shape == InvocationShape.Trias)
-                    {
-                        if (num < 1 || num > 5) return;
-                        cur.effectMode = num <= 3 ? (SpellEffectMode)(num - 1) : (num == 4 ? SpellEffectMode.Fissura : SpellEffectMode.Muta);
-                    }
-                    else
-                    {
-                        if (num < 1 || num > 3) return;
-                        cur.effectMode = (SpellEffectMode)(num - 1);
-                    }
-                    AdvancePage(6);
-                    break;
-
-                case 6: // Selar (1), Armadilha (2), + Adicionar Círculo Fusão (3) ou Encadear no Impacto Trigger (4)
+                case 4: // 4. SIGILLUM: Selar (1), Armadilha (2), Fusão Rápida (3), Gatilho (4) ou Hospedeiro (5)
                     if (num == 1)
                     {
                         _draft.outerTrigger = OuterRingTrigger.Clavis;
@@ -266,48 +271,143 @@ namespace MagicWorld.Magic.UI
                     }
                     else if (num == 3 && _draft.circles.Count < SpellBlueprint.MaxCircles)
                     {
+                        int linkIdx = _draft.circles.Count - 1;
+                        _draft.SetLinkMode(linkIdx, CircleCombineMode.Fusion);
                         MagicCircleData next = cur.Clone();
                         _draft.circles.Add(next);
-                        _draft.isLinked = true;
-                        if (_draft.combineMode != CircleCombineMode.OnHitTrigger)
-                            _draft.combineMode = CircleCombineMode.Fusion;
                         _currentCircleIndex = _draft.circles.Count - 1;
                         AdvancePage(1);
                     }
                     else if (num == 4 && _draft.circles.Count < SpellBlueprint.MaxCircles)
                     {
+                        int linkIdx = _draft.circles.Count - 1;
+                        _draft.SetLinkMode(linkIdx, CircleCombineMode.OnHitTrigger);
                         MagicCircleData next = new MagicCircleData();
                         _draft.circles.Add(next);
-                        _draft.isLinked = true;
-                        _draft.combineMode = CircleCombineMode.OnHitTrigger;
                         _currentCircleIndex = _draft.circles.Count - 1;
+                        _isFluxFormSelected = false;
+                        AdvancePage(1);
+                    }
+                    else if (num == 5 && _draft.circles.Count < SpellBlueprint.MaxCircles)
+                    {
+                        int linkIdx = _draft.circles.Count - 1;
+                        _draft.SetLinkMode(linkIdx, CircleCombineMode.Host);
+                        MagicCircleData next = new MagicCircleData();
+                        _draft.circles.Add(next);
+                        _currentCircleIndex = _draft.circles.Count - 1;
+                        _isFluxFormSelected = false;
                         AdvancePage(1);
                     }
                     break;
             }
         }
 
+        private bool ApplyContextualModus(MagicCircleData cur, int num)
+        {
+            if (_isFluxFormSelected)
+            {
+                // FLUX (Canalização Elemental): 1=Locus, 2=Spargo (Amplo), 3=Circum (2 Portais), 4=Reverbero (Refletivo)
+                switch (num)
+                {
+                    case 1: cur.location = CastLocation.Locus;  cur.trajectory = SpellTrajectory.Vor;       cur.effectMode = SpellEffectMode.Flux; return true;
+                    case 2: cur.location = CastLocation.Locus;  cur.trajectory = SpellTrajectory.Spargo;    cur.effectMode = SpellEffectMode.Flux; return true;
+                    case 3: cur.location = CastLocation.Circum; cur.trajectory = SpellTrajectory.Vor;       cur.effectMode = SpellEffectMode.Flux; return true;
+                    case 4: cur.location = CastLocation.Locus;  cur.trajectory = SpellTrajectory.Reverbero; cur.effectMode = SpellEffectMode.Flux; return true;
+                    default: return false;
+                }
+            }
+
+            switch (cur.shape)
+            {
+                case InvocationShape.Trias:
+                    // TRIAS (Projétil): 1=Vor, 2=Fragor, 3=Spargo, 4=Sequor, 5=Reverbero, 6=Redeo, 7=Muta
+                    cur.location = CastLocation.Locus;
+                    switch (num)
+                    {
+                        case 1: cur.trajectory = SpellTrajectory.Vor;       cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 2: cur.trajectory = SpellTrajectory.Vor;       cur.effectMode = SpellEffectMode.Fragor; return true;
+                        case 3: cur.trajectory = SpellTrajectory.Spargo;    cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 4: cur.trajectory = SpellTrajectory.Sequor;    cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 5: cur.trajectory = SpellTrajectory.Reverbero; cur.effectMode = SpellEffectMode.Fragor; return true;
+                        case 6: cur.trajectory = SpellTrajectory.Redeo;     cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 7: cur.trajectory = SpellTrajectory.Vor;       cur.effectMode = SpellEffectMode.Muta;   return true;
+                        default: return false;
+                    }
+
+                case InvocationShape.Quadra:
+                    // QUADRA (Moldar Terreno): 1=Surgo (Muralha), 2=Pons (Ponte/Rampa), 3=Columna (Pilar Elevador), 4=Locus (Prisão)
+                    cur.trajectory = SpellTrajectory.Vor;
+                    cur.effectMode = SpellEffectMode.Flux;
+                    switch (num)
+                    {
+                        case 1: cur.location = CastLocation.Surgo;   return true;
+                        case 2: cur.location = CastLocation.Pons;    return true;
+                        case 3: cur.location = CastLocation.Columna; return true;
+                        case 4: cur.location = CastLocation.Locus;   return true;
+                        default: return false;
+                    }
+
+                case InvocationShape.Penta:
+                    // PENTA (Domínio/Área): 1=Surgo (Campo/Erupção), 2=Cado (Meteoro +40%), 3=Pulsus (Chuva/Ondas), 4=Sequor (Tempestade Perseguidor)
+                    switch (num)
+                    {
+                        case 1: cur.location = CastLocation.Surgo; cur.trajectory = SpellTrajectory.Vor;    cur.effectMode = SpellEffectMode.Flux;   return true;
+                        case 2: cur.location = CastLocation.Cado;  cur.trajectory = SpellTrajectory.Vor;    cur.effectMode = SpellEffectMode.Fragor; return true;
+                        case 3: cur.location = CastLocation.Cado;  cur.trajectory = SpellTrajectory.Spargo; cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 4: cur.location = CastLocation.Surgo; cur.trajectory = SpellTrajectory.Sequor; cur.effectMode = SpellEffectMode.Flux;   return true;
+                        default: return false;
+                    }
+
+                case InvocationShape.Orbis:
+                    if (num < 1 || num > 4) return false;
+                    cur.location = CastLocation.Locus;
+                    cur.trajectory = SpellTrajectory.Vor;
+                    cur.effectMode = (SpellEffectMode)(num - 1);
+                    return true;
+
+                case InvocationShape.Saltus:
+                    cur.location = CastLocation.Locus;
+                    cur.trajectory = SpellTrajectory.Vor;
+                    switch (num)
+                    {
+                        case 1: cur.effectMode = SpellEffectMode.Flux;   return true;
+                        case 2: cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 3: cur.effectMode = SpellEffectMode.Fragor; return true;
+                        default: return false;
+                    }
+
+                case InvocationShape.Custos:
+                    cur.trajectory = SpellTrajectory.Vor;
+                    switch (num)
+                    {
+                        case 1: cur.location = CastLocation.Locus; cur.effectMode = SpellEffectMode.Pulsus; return true;
+                        case 2: cur.location = CastLocation.Surgo; cur.effectMode = SpellEffectMode.Flux;   return true;
+                        case 3: cur.location = CastLocation.Locus; cur.effectMode = SpellEffectMode.Fragor; return true;
+                        default: return false;
+                    }
+            }
+            return false;
+        }
+
         public void GoPreviousPage()
         {
             if (!_isOpen) return;
 
-            MagicCircleData cur = GetActiveCircle();
             if (_currentPage > 1)
             {
-                if (_currentPage == 5 && (cur.shape == InvocationShape.Orbis || cur.shape == InvocationShape.Saltus || cur.shape == InvocationShape.Gladius))
-                    _currentPage = 2; // Pula Localização e Trajetória de volta para Forma
-                else if (_currentPage == 4 && (cur.shape == InvocationShape.Quadra || cur.shape == InvocationShape.Custos))
-                    _currentPage = 2; // Pula Trajetória de volta para Forma
+                if (_currentPage == TotalPages && IsCurrentCircleFusionLinked())
+                    _currentPage = 1; // Atalho de Fusão: volta direto da Página 4 para a escolha do Elemento (Página 1)!
                 else
                     _currentPage--;
             }
             else if (_currentCircleIndex > 0)
             {
-                // Volta para a Página 6 do círculo anterior removendo o círculo inacabado
+                // Volta para a Página 4 (Sigillum) do círculo anterior removendo o círculo inacabado
                 if (_draft.circles.Count > _currentCircleIndex)
                     _draft.circles.RemoveAt(_currentCircleIndex);
                 _currentCircleIndex--;
-                _draft.isLinked = _draft.circles.Count > 1;
+                MagicCircleData prev = GetActiveCircle();
+                _isFluxFormSelected = prev.shape == InvocationShape.Trias && prev.effectMode == SpellEffectMode.Flux;
                 _currentPage = TotalPages;
             }
             else
@@ -320,21 +420,17 @@ namespace MagicWorld.Magic.UI
             RefreshOverlayText();
         }
 
-        private static (int step, int total) GetContextualPageProgress(InvocationShape shape, int rawPage)
+        private bool IsCurrentCircleFusionLinked()
         {
-            bool isFourStep = shape == InvocationShape.Orbis || shape == InvocationShape.Saltus || shape == InvocationShape.Gladius;
-            bool isFiveStep = shape == InvocationShape.Quadra || shape == InvocationShape.Custos;
+            return _draft != null && _currentCircleIndex > 0 && _draft.GetLinkMode(_currentCircleIndex - 1) == CircleCombineMode.Fusion;
+        }
 
-            if (rawPage <= 2)
-                return (rawPage, isFourStep ? 4 : (isFiveStep ? 5 : TotalPages));
+        private static (int step, int total) GetContextualPageProgress(InvocationShape shape, int rawPage, bool isFusionShortcut = false)
+        {
+            if (isFusionShortcut)
+                return (rawPage <= 1 ? 1 : 2, 2);
 
-            if (isFourStep)
-                return (rawPage == 5 ? 3 : 4, 4);
-
-            if (isFiveStep)
-                return (rawPage - 1, 5); // 4->3, 5->4, 6->5
-
-            return (rawPage, TotalPages);
+            return (Mathf.Clamp(rawPage, 1, TotalPages), TotalPages);
         }
 
         private void AdvancePage(int nextPage)
@@ -399,12 +495,7 @@ namespace MagicWorld.Magic.UI
                 NetworkSpellCaster caster = local.GetComponent<NetworkSpellCaster>();
                 if (caster != null)
                 {
-                    Camera cam = local.PlayerCamera != null ? local.PlayerCamera : Camera.main;
-                    Vector3 origin = local.SpellSpawnPoint != null ? local.SpellSpawnPoint.position : local.transform.position + Vector3.up * 1.45f;
-                    Vector3 dir = cam != null ? cam.transform.forward : local.transform.forward;
-                    Vector3 aimPt = origin + dir * 24f;
-                    if (cam != null && Physics.Raycast(cam.transform.position, dir, out RaycastHit hit, 50f, ~0, QueryTriggerInteraction.Ignore))
-                        aimPt = hit.point;
+                    local.GetCrosshairAim(out Vector3 origin, out Vector3 dir, out Vector3 aimPt, 50f);
                     caster.RequestCastModularSpell(toCast, origin, dir, aimPt);
                 }
             }
@@ -458,9 +549,9 @@ namespace MagicWorld.Magic.UI
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
 
-            // Painel limpo ancorado no canto inferior esquerdo sobre o livro 3D (sem bloquear mira nem cajado)
+            // Painel limpo ancorado acima das barras de HP/MP no canto inferior esquerdo (sem sobrepor HP/MP nem mira)
             _overlayPanel = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "GrimoireDiegeticOverlay",
-                new Vector2(0.015f, 0.08f), new Vector2(0.385f, 0.58f),
+                new Vector2(0.015f, 0.145f), new Vector2(0.375f, 0.655f),
                 new Color(0.043f, 0.063f, 0.125f, 0.90f), MenuUIHelpers.GoldAccent, cornerOrnaments: true);
 
             // Nunca intercepta cliques de mouse para manter combate/câmera 100% livres
@@ -521,145 +612,139 @@ namespace MagicWorld.Magic.UI
 
             ResolvedElementProfile prof = ElementalFusionResolver.Resolve(_draft);
             MagicCircleData activeCircle = GetActiveCircle();
-            (int displayStep, int displayTotal) = GetContextualPageProgress(activeCircle.shape, _currentPage);
+            bool fusionShortcut = IsCurrentCircleFusionLinked();
+            (int displayStep, int displayTotal) = GetContextualPageProgress(activeCircle.shape, _currentPage, fusionShortcut);
+            float cd = NetworkSpellCaster.ComputeCastCooldown(_draft);
             _headerStepText.text = $"CIRCULO {_currentCircleIndex + 1}/{SpellBlueprint.MaxCircles}  |  PAGINA {displayStep}/{displayTotal}";
 
             if (_currentCircleIndex > 0)
             {
-                string fusionInfo = prof.IsFusion ? $"* FUSAO: {prof.DialectWord} ({prof.DisplayName})" : $"Base: {_draft.circles[0].element}";
-                _summaryLineText.text = $"{fusionInfo}  |  Custo Atual: {Mathf.CeilToInt(prof.ManaCost)} MP";
+                string fusionInfo = prof.IsFusion ? $"* FUSAO: {prof.DialectWord} ({prof.DisplayName})" : $"Base: {prof.DialectWord}";
+                _summaryLineText.text = $"{fusionInfo}  |  Custo: {Mathf.CeilToInt(prof.ManaCost)} MP  |  CD: {cd:0.00}s";
                 _summaryLineText.color = prof.PrimaryColor;
             }
             else
             {
-                _summaryLineText.text = $"Moldando em tempo real  |  Custo: {Mathf.CeilToInt(prof.ManaCost)} MP";
+                _summaryLineText.text = $"Moldando em tempo real  |  Custo: {Mathf.CeilToInt(prof.ManaCost)} MP  |  CD: {cd:0.00}s";
                 _summaryLineText.color = MenuUIHelpers.SoftText;
             }
 
             switch (_currentPage)
             {
                 case 1:
-                    _pageTitleText.text = "1. ELEMENTO";
+                    _pageTitleText.text = "1. ELEMENTUM (A MATERIA)";
                     _optionsBodyText.text = BuildElementPageText();
                     break;
                 case 2:
-                    _pageTitleText.text = "2. FORMA DO CIRCULO";
-                    _optionsBodyText.text =
-                        "<color=#E6B85C>[1]</color> <b>Orbis (O)</b>  <color=#A8C4E0>(Ao Redor - Escudo/Aura)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Trias /_\\</b>  <color=#A8C4E0>(Disparo - Projetil/Feixe)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Penta [*]</b>  <color=#A8C4E0>(Em Area - Zona/Chuva)</color>\n" +
-                        "<color=#E6B85C>[4]</color> <b>Quadra [ ]</b>  <color=#A8C4E0>(Cerco - Barreira/Prisao)</color>\n" +
-                        "<color=#E6B85C>[5]</color> <b>Saltus >></b>  <color=#A8C4E0>(Mobilidade - Blink/Dash/Grapple)</color>\n" +
-                        "<color=#E6B85C>[6]</color> <b>Custos (+)</b>  <color=#A8C4E0>(Sentinela / Invocacao Autonoma)</color>\n" +
-                        "<color=#E6B85C>[7]</color> <b>Gladius /</b>  <color=#A8C4E0>(Lamina / Corte Elemental)</color>";
+                    _pageTitleText.text = $"2. FORMA ({activeCircle.element})";
+                    _optionsBodyText.text = BuildFormaPageText(activeCircle.element);
                     break;
                 case 3:
-                    _pageTitleText.text = "3. TRAJETORIA (1-9 / 0)";
-                    _optionsBodyText.text =
-                        "<color=#E6B85C>[1]</color> <b>Vor</b> <color=#A8C4E0>(Direto)</color>   <color=#E6B85C>[6]</color> <b>Helix</b> <color=#A8C4E0>(Espiral)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Arcus</b> <color=#A8C4E0>(Curva)</color>   <color=#E6B85C>[7]</color> <b>Redeo</b> <color=#A8C4E0>(Bumerangue)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Sequor</b> <color=#A8C4E0>(Homing)</color>  <color=#E6B85C>[8]</color> <b>Fulgur</b> <color=#A8C4E0>(Zigue-Zague)</color>\n" +
-                        "<color=#E6B85C>[4]</color> <b>Spargo</b> <color=#A8C4E0>(Leque 3x)</color> <color=#E6B85C>[9]</color> <b>Subter</b> <color=#A8C4E0>(Subterraneo)</color>\n" +
-                        "<color=#E6B85C>[5]</color> <b>Reverbero</b> <color=#A8C4E0>(Ricochete)</color> <color=#E6B85C>[0]</color> <b>Gyrus</b> <color=#A8C4E0>(Orbita 2s)</color>";
+                    _pageTitleText.text = BuildModusTitleText(activeCircle);
+                    _optionsBodyText.text = BuildModusBodyText(activeCircle);
                     break;
                 case 4:
-                    if (activeCircle.shape == InvocationShape.Quadra)
-                    {
-                        _pageTitleText.text = $"{displayStep}. LOCALIZACAO DO CERCO";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Na Mira (Locus)</b>  <color=#A8C4E0>(Prisao / Zona sob o alvo)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>A Frente (Surgo)</b>  <color=#A8C4E0>(Muralha defensiva a frente)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Custos)
-                    {
-                        _pageTitleText.text = $"{displayStep}. LOCALIZACAO DA SENTINELA";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Na Mira (Locus)</b>  <color=#A8C4E0>(Invoca onde voce mira)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Ao Meu Lado (Surgo)</b>  <color=#A8C4E0>(Invoca junto ao mago)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Penta)
-                    {
-                        _pageTitleText.text = "4. ORIGEM DA AREA (PENTA)";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Surgo</b>  <color=#A8C4E0>(Do Chao p/ Cima — Erupcao/Pilar imediato)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Cado</b>  <color=#A8C4E0>(Do Ceu p/ Baixo — Telegrafo 1.3s +40% Dano)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Circum</b>  <color=#A8C4E0>(Pinca Lateral — 2 Portais cruzando no alvo)</color>";
-                    }
-                    else
-                    {
-                        _pageTitleText.text = "4. LOCALIZACAO";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Locus</b>  <color=#A8C4E0>(Do Cajado)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Surgo</b>  <color=#A8C4E0>(Do Chao p/ Cima)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Cado</b>  <color=#A8C4E0>(Do Ceu p/ Baixo)</color>\n" +
-                            "<color=#E6B85C>[4]</color> <b>Circum</b>  <color=#A8C4E0>(Pinca Lateral — 2 Portais laterais)</color>";
-                    }
-                    break;
-                case 5:
-                    if (activeCircle.shape == InvocationShape.Orbis)
-                    {
-                        _pageTitleText.text = $"{displayStep}. MODO DA AURA ({activeCircle.element})";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b>  <color=#A8C4E0>(Manter / Continuo — 5 a 6s)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b>  <color=#A8C4E0>(Pulso / Repulsao ao redor)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b>  <color=#A8C4E0>(Retaliacao / Estouro ao expirar)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Quadra)
-                    {
-                        _pageTitleText.text = $"{displayStep}. MODO DO CERCO ({activeCircle.element})";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b>  <color=#A8C4E0>(Prisao / Jaula com borda punitiva)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b>  <color=#A8C4E0>(Zona de Controle pulsante)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b>  <color=#A8C4E0>(Barreira Solida — explode ao quebrar)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Saltus)
-                    {
-                        _pageTitleText.text = $"{displayStep}. MODO DE MOBILIDADE ({activeCircle.element})";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b>  <color=#A8C4E0>(Deslocamento Fluido / Alcance)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b>  <color=#A8C4E0>(Impulso Agil + Onda)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b>  <color=#A8C4E0>(Impacto Pesado no Destino)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Custos)
-                    {
-                        _pageTitleText.text = $"{displayStep}. MODO DA SENTINELA ({activeCircle.element})";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b>  <color=#A8C4E0>(Sentinela Duradoura — 15s)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b>  <color=#A8C4E0>(Disparos / Pulsos Rapidos — 12s)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b>  <color=#A8C4E0>(Detona ao Expirar — 12s)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Gladius)
-                    {
-                        _pageTitleText.text = $"{displayStep}. MODO DA LAMINA ({activeCircle.element})";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b>  <color=#A8C4E0>(Corte Amplo / Alcance)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b>  <color=#A8C4E0>(Combo Rapido em Sequencia)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b>  <color=#A8C4E0>(Golpe Pesado + Impacto)</color>";
-                    }
-                    else if (activeCircle.shape == InvocationShape.Penta)
-                    {
-                        _pageTitleText.text = $"5. EFEITO DE AREA ({activeCircle.element})";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b> <color=#A8C4E0>(Pilar 3.5s)</color>   <color=#E6B85C>[5]</color> <b>Ruptura</b> <color=#A8C4E0>(Cataclismo)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b> <color=#A8C4E0>(Ondas)</color>   <color=#E6B85C>[6]</color> <b>Fissura</b> <color=#A8C4E0>(Fragmenta 5x)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Brutal)</color>  <color=#E6B85C>[7]</color> <b>Muta</b> <color=#A8C4E0>(Bomba 2.5s)</color>\n" +
-                            "<color=#E6B85C>[4]</color> <b>Pluvia</b> <color=#A8C4E0>(Chuva 4s)</color>";
-                    }
-                    else
-                    {
-                        _pageTitleText.text = "5. EFEITO / DISPARO";
-                        _optionsBodyText.text =
-                            "<color=#E6B85C>[1]</color> <b>Flux</b>  <color=#A8C4E0>(Feixe Continuo)</color>\n" +
-                            "<color=#E6B85C>[2]</color> <b>Pulsus</b>  <color=#A8C4E0>(Rajadas em Sequencia)</color>\n" +
-                            "<color=#E6B85C>[3]</color> <b>Fragor</b>  <color=#A8C4E0>(Explosivo + Voxels)</color>\n" +
-                            "<color=#E6B85C>[4]</color> <b>Fissura</b>  <color=#A8C4E0>(Fragmenta em 5 micro-projeteis)</color>\n" +
-                            "<color=#E6B85C>[5]</color> <b>Muta</b>  <color=#A8C4E0>(Bomba Adesiva 2.5s +35% Dano)</color>";
-                    }
-                    break;
-                case 6:
-                    _pageTitleText.text = $"{displayStep}. SELAR OU EXPANDIR";
+                    _pageTitleText.text = $"{displayStep}. SIGILLUM (SELAR OU CONECTAR)";
                     _optionsBodyText.text = BuildSealPageText(prof);
                     break;
+            }
+        }
+
+        private static string BuildFormaPageText(MagicElement elem)
+        {
+            string fluxHint;
+            switch (elem)
+            {
+                case MagicElement.Ignis:  fluxHint = "Lanca-Chamas em Cone + Incendeia"; break;
+                case MagicElement.Aqua:   fluxHint = "Jato d'Agua Parabolico + Encharca"; break;
+                case MagicElement.Terra:  fluxHint = "Trilha Sismica + Espinhos no Chao"; break;
+                case MagicElement.Ventus: fluxHint = "Vendaval / Propulsor de Voo"; break;
+                case MagicElement.Lux:    fluxHint = "Laser Concentrado + Reflete em Gelo"; break;
+                case MagicElement.Umbra:  fluxHint = "Vinculo Sombrio (Drena HP/MP + Cega)"; break;
+                case MagicElement.Gravis: fluxHint = "Telecinese / Levita Blocos do Mapa"; break;
+                default:                  fluxHint = "Canalizacao Elemental Continua"; break;
+            }
+
+            return
+                "<color=#E6B85C>[1]</color> <b>Trias</b>   <color=#A8C4E0>(Projetil / Arremesso)</color>\n" +
+                $"<color=#E6B85C>[2]</color> <b>Flux</b>    <color=#38E8FF>({fluxHint})</color>\n" +
+                "<color=#E6B85C>[3]</color> <b>Penta</b>   <color=#A8C4E0>(Dominio / Area / Meteoro)</color>\n" +
+                "<color=#E6B85C>[4]</color> <b>Quadra</b>  <color=#A8C4E0>(Moldar Terreno - Muro/Ponte/Pilar)</color>\n" +
+                "<color=#E6B85C>[5]</color> <b>Orbis</b>   <color=#A8C4E0>(Aura / Escudo Pessoal)</color>\n" +
+                "<color=#E6B85C>[6]</color> <b>Saltus</b>  <color=#A8C4E0>(Mobilidade - Blink/Dash/Salto)</color>\n" +
+                "<color=#E6B85C>[7]</color> <b>Custos</b>  <color=#A8C4E0>(Sentinela / Invocacao Autonoma)</color>";
+        }
+
+        private string BuildModusTitleText(MagicCircleData c)
+        {
+            if (_isFluxFormSelected) return $"3. MODUS — FLUX ({c.element})";
+            switch (c.shape)
+            {
+                case InvocationShape.Trias:  return $"3. MODUS — TRIAS ({c.element})";
+                case InvocationShape.Quadra: return $"3. MOLDAR TERRENO — QUADRA ({c.element})";
+                case InvocationShape.Penta:  return $"3. MODUS — PENTA ({c.element})";
+                case InvocationShape.Orbis:  return $"3. MODUS — ORBIS ({c.element})";
+                case InvocationShape.Saltus: return $"3. MODUS — SALTUS ({c.element})";
+                case InvocationShape.Custos: return $"3. MODUS — CUSTOS ({c.element})";
+                default:                     return "3. MODUS";
+            }
+        }
+
+        private string BuildModusBodyText(MagicCircleData c)
+        {
+            if (_isFluxFormSelected)
+            {
+                return
+                    "<color=#E6B85C>[1]</color> <b>Locus</b>     <color=#A8C4E0>(Da Varinha — Controle livre na mira)</color>\n" +
+                    "<color=#E6B85C>[2]</color> <b>Spargo</b>    <color=#A8C4E0>(Amplo — Cone / Tridente largo)</color>\n" +
+                    "<color=#E6B85C>[3]</color> <b>Circum</b>    <color=#A8C4E0>(Pinca Lateral — 2 Portais cruzando)</color>\n" +
+                    "<color=#E6B85C>[4]</color> <b>Reverbero</b> <color=#A8C4E0>(Refletivo — Rebate em paredes/gelo)</color>";
+            }
+
+            switch (c.shape)
+            {
+                case InvocationShape.Trias:
+                    return
+                        "<color=#E6B85C>[1]</color> <b>Vor</b>       <color=#A8C4E0>(Rapido / Rajada)</color>     <color=#E6B85C>[5]</color> <b>Reverbero</b> <color=#A8C4E0>(Ricochete 3x)</color>\n" +
+                        "<color=#E6B85C>[2]</color> <b>Fragor</b>    <color=#A8C4E0>(Pesado / Cratera)</color>   <color=#E6B85C>[6]</color> <b>Redeo</b>     <color=#A8C4E0>(Bumerangue)</color>\n" +
+                        "<color=#E6B85C>[3]</color> <b>Spargo</b>    <color=#A8C4E0>(Leque 3x)</color>           <color=#E6B85C>[7]</color> <b>Muta</b>      <color=#A8C4E0>(Bomba Adesiva)</color>\n" +
+                        "<color=#E6B85C>[4]</color> <b>Sequor</b>    <color=#A8C4E0>(Teleguiado)</color>";
+
+                case InvocationShape.Quadra:
+                    return
+                        "<color=#E6B85C>[1]</color> <b>Surgo</b>   <color=#A8C4E0>(Muralha defensiva a frente)</color>\n" +
+                        "<color=#E6B85C>[2]</color> <b>Pons</b>    <color=#38E8FF>(Ponte / Rampa inclinada na mira)</color>\n" +
+                        "<color=#E6B85C>[3]</color> <b>Columna</b> <color=#38E8FF>(Pilar Elevador sob os pes / alvo)</color>\n" +
+                        "<color=#E6B85C>[4]</color> <b>Locus</b>   <color=#A8C4E0>(Prisao / Cerco ao redor do alvo)</color>";
+
+                case InvocationShape.Penta:
+                    return
+                        "<color=#E6B85C>[1]</color> <b>Surgo</b>  <color=#A8C4E0>(Do Chao — Campo / Erupcao / Vortex)</color>\n" +
+                        "<color=#E6B85C>[2]</color> <b>Cado</b>   <color=#A8C4E0>(Do Ceu — Meteoro / Impacto +40% Dano)</color>\n" +
+                        "<color=#E6B85C>[3]</color> <b>Pulsus</b> <color=#A8C4E0>(Chuva / Ondas Ritmadas)</color>\n" +
+                        "<color=#E6B85C>[4]</color> <b>Sequor</b> <color=#A8C4E0>(Tempestade que persegue o inimigo)</color>";
+
+                case InvocationShape.Orbis:
+                    return
+                        "<color=#E6B85C>[1]</color> <b>Flux</b>   <color=#A8C4E0>(Campo Continuo — 5 a 6s)</color>\n" +
+                        "<color=#E6B85C>[2]</color> <b>Pulsus</b> <color=#A8C4E0>(3 Ondas Ritmadas + Deflexao)</color>\n" +
+                        "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Detona ao Expirar / Quebrar)</color>\n" +
+                        "<color=#E6B85C>[4]</color> <b>Muta</b>   <color=#A8C4E0>(Absorve 3s -> Mana + Retaliacao)</color>";
+
+                case InvocationShape.Saltus:
+                    return
+                        "<color=#E6B85C>[1]</color> <b>Flux</b>   <color=#A8C4E0>(Deslocamento Longo / Padrao)</color>\n" +
+                        "<color=#E6B85C>[2]</color> <b>Pulsus</b> <color=#A8C4E0>(Recuo / Pulso Tatico)</color>\n" +
+                        "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Chegada Explosiva + Cratera)</color>";
+
+                case InvocationShape.Custos:
+                    return
+                        "<color=#E6B85C>[1]</color> <b>Locus</b>  <color=#A8C4E0>(Na Mira — Sentinela Ofensiva)</color>\n" +
+                        "<color=#E6B85C>[2]</color> <b>Surgo</b>  <color=#A8C4E0>(Ao Meu Lado — Guarda-Costas)</color>\n" +
+                        "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Sentinela Explosiva ao Expirar)</color>";
+
+                default:
+                    return string.Empty;
             }
         }
 
@@ -676,18 +761,25 @@ namespace MagicWorld.Magic.UI
                 (MagicElement.Gravis, "Gravis", "Gravidade - Puxa")
             };
 
-            MagicElement prevElem = _currentCircleIndex > 0 ? _draft.circles[0].element : MagicElement.None;
+            MagicElement prevElem = IsCurrentCircleFusionLinked() ? _draft.circles[_currentCircleIndex - 1].element : MagicElement.None;
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < items.Length; i++)
             {
                 string extra = $"<color=#A8C4E0>({items[i].hint})</color>";
-                if (prevElem != MagicElement.None && prevElem != items[i].elem)
+                if (prevElem != MagicElement.None)
                 {
-                    ElementalFusion f = ElementalFusionResolver.ResolveFusion(prevElem, items[i].elem);
-                    if (f != ElementalFusion.None)
+                    if (prevElem == items[i].elem)
                     {
-                        ResolvedElementProfile fp = ElementalFusionResolver.GetFusionProfile(f);
-                        extra = $"<color=#38E8FF>-> FUSAO: {fp.DialectWord.ToUpperInvariant()} ({fp.DisplayName})</color>";
+                        extra = "<color=#42F59B>-> EMPILHAR MASSA (+Escala/+Dano)</color>";
+                    }
+                    else
+                    {
+                        ElementalFusion f = ElementalFusionResolver.ResolveFusion(prevElem, items[i].elem);
+                        if (f != ElementalFusion.None)
+                        {
+                            ResolvedElementProfile fp = ElementalFusionResolver.GetFusionProfile(f);
+                            extra = $"<color=#38E8FF>-> FUSAO RAPIDA: {fp.DialectWord.ToUpperInvariant()} ({fp.DisplayName})</color>";
+                        }
                     }
                 }
                 sb.AppendLine($"<color=#E6B85C>[{i + 1}]</color> <b>{items[i].label}</b>  {extra}");
@@ -699,12 +791,21 @@ namespace MagicWorld.Magic.UI
         {
             StringBuilder sb = new StringBuilder();
             string tag = prof.IsFusion ? $"<color=#38E8FF>* {prof.DialectWord} ({prof.DisplayName})</color>" : $"<b>{prof.DialectWord}</b>";
-            string modeTag = _draft.combineMode == CircleCombineMode.OnHitTrigger ? " <color=#FF9933>[TRIGGER NO IMPACTO]</color>" : string.Empty;
-            sb.AppendLine($"Resumo: {tag}{modeTag} | {_draft.circles.Count} circulo(s) | {Mathf.CeilToInt(prof.ManaCost)} MP");
+            bool hasTrigger = (_draft.circles.Count >= 2 && _draft.GetLinkMode(0) == CircleCombineMode.OnHitTrigger) ||
+                              (_draft.circles.Count >= 3 && _draft.GetLinkMode(1) == CircleCombineMode.OnHitTrigger);
+            bool hasHost = (_draft.circles.Count >= 2 && _draft.GetLinkMode(0) == CircleCombineMode.Host) ||
+                           (_draft.circles.Count >= 3 && _draft.GetLinkMode(1) == CircleCombineMode.Host);
+            string modeTag = (hasHost ? " <color=#B57BFF>[HOSPEDEIRO]</color>" : string.Empty) +
+                             (hasTrigger ? " <color=#FF9933>[GATILHO]</color>" : string.Empty);
+            float cd = NetworkSpellCaster.ComputeCastCooldown(_draft);
+            sb.AppendLine($"Resumo: {tag}{modeTag} | {_draft.circles.Count}C | {Mathf.CeilToInt(prof.ManaCost)} MP | {cd:0.00}s CD");
             for (int i = 0; i < _draft.circles.Count; i++)
             {
                 MagicCircleData c = _draft.circles[i];
-                string prefix = (i > 0 && _draft.combineMode == CircleCombineMode.OnHitTrigger) ? $"  -> ON-HIT C{i + 1}" : $"C{i + 1}";
+                CircleCombineMode link = i > 0 ? _draft.GetLinkMode(i - 1) : CircleCombineMode.Fusion;
+                string prefix = i > 0
+                    ? (link == CircleCombineMode.OnHitTrigger ? $"  -> GATILHO C{i + 1}" : (link == CircleCombineMode.Host ? $"  -> HOST C{i + 1}" : $"  + FUSAO C{i + 1}"))
+                    : "C1";
                 if (c.shape == InvocationShape.Orbis || c.shape == InvocationShape.Saltus)
                     sb.AppendLine($"<color=#A8C4E0>{prefix}: {c.element} | {c.shape} | {c.effectMode}</color>");
                 else if (c.shape == InvocationShape.Quadra || c.shape == InvocationShape.Custos)
@@ -717,8 +818,9 @@ namespace MagicWorld.Magic.UI
             sb.AppendLine("<color=#E6B85C>[2]</color> <b>Deixar Aberto (Porta - Armadilha)</b>");
             if (_draft.circles.Count < SpellBlueprint.MaxCircles)
             {
-                sb.AppendLine("<color=#38E8FF>[3]</color> <b>+ Adicionar Circulo (Fusao / Interligar)</b>");
-                sb.AppendLine("<color=#FF9933>[4]</color> <b>Encadear no Impacto (Trigger)</b>");
+                sb.AppendLine("<color=#38E8FF>[3]</color> <b>+ Circulo: Fusao Rapida / Empilhar</b>");
+                sb.AppendLine("<color=#FF9933>[4]</color> <b>+ Circulo: Gatilho (No Impacto)</b>");
+                sb.AppendLine("<color=#B57BFF>[5]</color> <b>+ Circulo: Hospedeiro (Molda/Dispara proximo)</b>");
             }
             return sb.ToString().TrimEnd();
         }

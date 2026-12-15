@@ -172,16 +172,15 @@ namespace MagicWorld.Magic.UI
             AddShapeBtn(shapeRow.transform, InvocationShape.Penta, "☆ Penta");
             AddShapeBtn(shapeRow.transform, InvocationShape.Quadra, "□ Quadra");
 
-            // 3. Trajetórias (6)
-            MenuUIHelpers.CreateLabel(_panelRoot.transform, "TRAJETÓRIA (6):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
+            // 3. Trajetórias (5)
+            MenuUIHelpers.CreateLabel(_panelRoot.transform, "TRAJETÓRIA (5):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
             GameObject trajRow1 = MenuUIHelpers.CreateRow(_panelRoot.transform, 32f, 5f);
             GameObject trajRow2 = MenuUIHelpers.CreateRow(_panelRoot.transform, 32f, 5f);
             AddTrajBtn(trajRow1.transform, SpellTrajectory.Vor, "↑ Vor");
-            AddTrajBtn(trajRow1.transform, SpellTrajectory.Arcus, "↷ Arcus");
             AddTrajBtn(trajRow1.transform, SpellTrajectory.Sequor, "◎ Sequor");
-            AddTrajBtn(trajRow2.transform, SpellTrajectory.Spargo, "⋔ Spargo");
+            AddTrajBtn(trajRow1.transform, SpellTrajectory.Spargo, "⋔ Spargo");
             AddTrajBtn(trajRow2.transform, SpellTrajectory.Reverbero, "⚡ Reverbero");
-            AddTrajBtn(trajRow2.transform, SpellTrajectory.Helix, "🌀 Helix");
+            AddTrajBtn(trajRow2.transform, SpellTrajectory.Redeo, "↩ Redeo");
 
             // 4. Localização (3)
             MenuUIHelpers.CreateLabel(_panelRoot.transform, "LOCALIZAÇÃO (3):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
@@ -190,12 +189,13 @@ namespace MagicWorld.Magic.UI
             AddLocBtn(locRow.transform, CastLocation.Surgo, "↑ Surgo");
             AddLocBtn(locRow.transform, CastLocation.Cado, "↓ Cado");
 
-            // 5. Efeito (3)
-            MenuUIHelpers.CreateLabel(_panelRoot.transform, "MODO DE DISPARO (3):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
+            // 5. Efeito (4)
+            MenuUIHelpers.CreateLabel(_panelRoot.transform, "MODO DE DISPARO (4):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
             GameObject effRow = MenuUIHelpers.CreateRow(_panelRoot.transform, 34f, 5f);
-            AddEffBtn(effRow.transform, SpellEffectMode.Flux, "~ Flux (Feixe)");
+            AddEffBtn(effRow.transform, SpellEffectMode.Flux, "~ Flux");
             AddEffBtn(effRow.transform, SpellEffectMode.Pulsus, "••• Pulsus");
             AddEffBtn(effRow.transform, SpellEffectMode.Fragor, "✸ Fragor");
+            AddEffBtn(effRow.transform, SpellEffectMode.Muta, "⏱ Muta");
 
             // 6. Anel Externo
             MenuUIHelpers.CreateLabel(_panelRoot.transform, "ANEL EXTERNO:", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
@@ -257,7 +257,6 @@ namespace MagicWorld.Magic.UI
             {
                 MagicCircleData clone = ActiveCircle().Clone();
                 _draft.circles.Add(clone);
-                _draft.isLinked = true;
                 _selectedCircleIndex = _draft.circles.Count - 1;
             }
             else if (index < _draft.circles.Count)
@@ -269,7 +268,7 @@ namespace MagicWorld.Magic.UI
 
         private void ToggleLinked()
         {
-            if (_draft.circles.Count > 1) _draft.isLinked = !_draft.isLinked;
+            _draft.combineMode = (CircleCombineMode)(((int)_draft.combineMode + 1) % 3);
             OnDraftEdited();
         }
 
@@ -314,9 +313,13 @@ namespace MagicWorld.Magic.UI
             }
 
             if (_linkToggleLabel != null)
-                _linkToggleLabel.text = _draft.isLinked ? "Interligar: ON" : "Interligar: OFF";
+            {
+                _linkToggleLabel.text = _draft.combineMode == CircleCombineMode.Fusion
+                    ? "Modo: Fusão"
+                    : (_draft.combineMode == CircleCombineMode.OnHitTrigger ? "Modo: Gatilho" : "Modo: Hospedeiro");
+            }
             if (_linkToggleBg != null)
-                _linkToggleBg.color = _draft.isLinked ? MenuUIHelpers.BtnActive : MenuUIHelpers.BtnNormal;
+                _linkToggleBg.color = _draft.HasMultipleCircles ? MenuUIHelpers.BtnActive : MenuUIHelpers.BtnNormal;
 
             if (_fusionBannerText != null)
             {

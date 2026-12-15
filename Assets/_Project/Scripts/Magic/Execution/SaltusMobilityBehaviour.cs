@@ -34,10 +34,13 @@ namespace MagicWorld.Magic.Execution
         private CharacterController _cc;
         private Vector3 _aimDir;
         private Vector3 _aimPoint;
+        private SpellBlueprint _onHitPayload;
+        private bool _payloadFired;
         private bool _isOwnerAuthority;
 
         public bool DidBlinkTeleport { get; private set; }
         public bool DidSeismicLand { get; private set; }
+        public bool DidFireTriggerPayload => _payloadFired;
         public Vector3 DestinationPoint { get; private set; }
 
         public void Execute(
@@ -46,7 +49,8 @@ namespace MagicWorld.Magic.Execution
             CombatantIdentity owner,
             ModularSpellExecutor executor,
             Vector3 aimDir,
-            Vector3 aimPoint)
+            Vector3 aimPoint,
+            SpellBlueprint onHitPayload = null)
         {
             _circle = circle;
             _profile = profile;
@@ -54,6 +58,7 @@ namespace MagicWorld.Magic.Execution
             _executor = executor;
             _aimDir = aimDir.sqrMagnitude > 0.001f ? aimDir.normalized : (owner != null ? owner.transform.forward : Vector3.forward);
             _aimPoint = aimPoint;
+            _onHitPayload = onHitPayload;
 
             if (_owner != null)
             {
@@ -127,7 +132,28 @@ namespace MagicWorld.Magic.Execution
                     _executor.ApplyAreaEffectAuthoritative(dest, 4.0f, _profile, _owner, _profile.BaseDamage * 0.65f);
             }
 
+            FireTriggerPayloadAt(dest);
             Destroy(gameObject, 0.5f);
+        }
+
+        private void FireTriggerPayloadAt(Vector3 pos)
+        {
+            if (_payloadFired || _onHitPayload == null || _onHitPayload.IsEmpty || _executor == null) return;
+            _payloadFired = true;
+            SpellBlueprint payload = _onHitPayload;
+            _onHitPayload = null;
+            _executor.DispatchTriggerPayloadAuthoritative(payload, _owner, pos, _aimDir, 77, ModularSpellExecutor.SingleTriggerPowerScale);
+        }
+
+        private void OnDestroy()
+        {
+            if (!_payloadFired && _onHitPayload != null && !_onHitPayload.IsEmpty && _executor != null)
+            {
+                Vector3 pos = DestinationPoint.sqrMagnitude > 0.001f
+                    ? DestinationPoint
+                    : (_owner != null ? _owner.transform.position : transform.position);
+                FireTriggerPayloadAt(pos);
+            }
         }
 
         // 2. IGNIS + SALTUS — Investida Flamejante (Dash + trilha de fogo DoT no chão)

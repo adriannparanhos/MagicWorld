@@ -56,13 +56,17 @@ namespace MagicWorld.Magic.Voice
             { "penta", InvocationShape.Penta }, { "pentagrama", InvocationShape.Penta },
             { "quadra", InvocationShape.Quadra }, { "quadrado", InvocationShape.Quadra }, { "muro", InvocationShape.Quadra }, { "muralha", InvocationShape.Quadra }, { "cerco", InvocationShape.Quadra }, { "prisao", InvocationShape.Quadra }, { "jaula", InvocationShape.Quadra },
             { "saltus", InvocationShape.Saltus }, { "salto", InvocationShape.Saltus }, { "dash", InvocationShape.Saltus }, { "teleporte", InvocationShape.Saltus },
-            { "custos", InvocationShape.Custos }, { "sentinela", InvocationShape.Custos }, { "totem", InvocationShape.Custos }, { "invocar", InvocationShape.Custos },
-            { "gladius", InvocationShape.Gladius }, { "lamina", InvocationShape.Gladius }, { "espada", InvocationShape.Gladius }, { "corte", InvocationShape.Gladius }
+            { "custos", InvocationShape.Custos }, { "sentinela", InvocationShape.Custos }, { "totem", InvocationShape.Custos }, { "invocar", InvocationShape.Custos }
         };
 
         private static readonly HashSet<string> TriggerChainAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "trigger", "gatilho", "encadear"
+        };
+
+        private static readonly HashSet<string> HostChainAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "host", "hospedeiro", "portador", "acoplar"
         };
 
         private static readonly HashSet<string> ParryAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -73,15 +77,10 @@ namespace MagicWorld.Magic.Voice
         private static readonly Dictionary<string, SpellTrajectory> TrajectoryAliases = new Dictionary<string, SpellTrajectory>
         {
             { "vor", SpellTrajectory.Vor }, { "for", SpellTrajectory.Vor }, { "direto", SpellTrajectory.Vor }, { "reto", SpellTrajectory.Vor }, { "frente", SpellTrajectory.Vor },
-            { "arcus", SpellTrajectory.Arcus }, { "arco", SpellTrajectory.Arcus }, { "curva", SpellTrajectory.Arcus }, { "flanco", SpellTrajectory.Arcus },
             { "sequor", SpellTrajectory.Sequor }, { "secor", SpellTrajectory.Sequor }, { "seguir", SpellTrajectory.Sequor }, { "perseguidor", SpellTrajectory.Sequor }, { "teleguiado", SpellTrajectory.Sequor },
             { "spargo", SpellTrajectory.Spargo }, { "espargo", SpellTrajectory.Spargo }, { "leque", SpellTrajectory.Spargo }, { "espalhar", SpellTrajectory.Spargo }, { "triplo", SpellTrajectory.Spargo },
             { "reverbero", SpellTrajectory.Reverbero }, { "ricochete", SpellTrajectory.Reverbero }, { "quicar", SpellTrajectory.Reverbero }, { "rebater", SpellTrajectory.Reverbero },
-            { "helix", SpellTrajectory.Helix }, { "elix", SpellTrajectory.Helix }, { "espiral", SpellTrajectory.Helix }, { "helice", SpellTrajectory.Helix },
-            { "redeo", SpellTrajectory.Redeo }, { "bumerangue", SpellTrajectory.Redeo }, { "retorno", SpellTrajectory.Redeo },
-            { "ziguezague", SpellTrajectory.Fulgur }, { "relampagozig", SpellTrajectory.Fulgur },
-            { "subter", SpellTrajectory.Subter }, { "subterraneo", SpellTrajectory.Subter },
-            { "gyrus", SpellTrajectory.Gyrus }, { "orbita", SpellTrajectory.Gyrus }
+            { "redeo", SpellTrajectory.Redeo }, { "bumerangue", SpellTrajectory.Redeo }, { "retorno", SpellTrajectory.Redeo }
         };
 
         private static readonly Dictionary<string, OuterRingTrigger> TriggerAliases = new Dictionary<string, OuterRingTrigger>
@@ -95,7 +94,9 @@ namespace MagicWorld.Magic.Voice
             { "locus", CastLocation.Locus }, { "locos", CastLocation.Locus }, { "local", CastLocation.Locus }, { "cajado", CastLocation.Locus }, { "mira", CastLocation.Locus }, { "alvo", CastLocation.Locus },
             { "surgo", CastLocation.Surgo }, { "surgir", CastLocation.Surgo }, { "subir", CastLocation.Surgo }, { "chao", CastLocation.Surgo }, { "barreira", CastLocation.Surgo },
             { "cado", CastLocation.Cado }, { "cair", CastLocation.Cado }, { "ceu", CastLocation.Cado },
-            { "circum", CastLocation.Circum }, { "pinca", CastLocation.Circum }, { "lateral", CastLocation.Circum }
+            { "circum", CastLocation.Circum }, { "pinca", CastLocation.Circum }, { "lateral", CastLocation.Circum },
+            { "pons", CastLocation.Pons }, { "ponte", CastLocation.Pons }, { "rampa", CastLocation.Pons }, { "escada", CastLocation.Pons },
+            { "columna", CastLocation.Columna }, { "coluna", CastLocation.Columna }, { "pilar", CastLocation.Columna }, { "elevador", CastLocation.Columna }
         };
 
         private static readonly Dictionary<string, SpellEffectMode> EffectAliases = new Dictionary<string, SpellEffectMode>
@@ -103,9 +104,6 @@ namespace MagicWorld.Magic.Voice
             { "flux", SpellEffectMode.Flux }, { "fluxo", SpellEffectMode.Flux }, { "continuo", SpellEffectMode.Flux }, { "feixe", SpellEffectMode.Flux }, { "manter", SpellEffectMode.Flux },
             { "pulsus", SpellEffectMode.Pulsus }, { "pulso", SpellEffectMode.Pulsus }, { "pulsos", SpellEffectMode.Pulsus }, { "rajada", SpellEffectMode.Pulsus }, { "repulsao", SpellEffectMode.Pulsus },
             { "fragor", SpellEffectMode.Fragor }, { "explosivo", SpellEffectMode.Fragor }, { "explosao", SpellEffectMode.Fragor }, { "retaliacao", SpellEffectMode.Fragor }, { "estouro", SpellEffectMode.Fragor },
-            { "pluvia", SpellEffectMode.Pluvia }, { "chuva", SpellEffectMode.Pluvia }, { "saraivada", SpellEffectMode.Pluvia },
-            { "ruptura", SpellEffectMode.Ruptura }, { "cataclismo", SpellEffectMode.Ruptura },
-            { "fissura", SpellEffectMode.Fissura }, { "fragmentar", SpellEffectMode.Fissura },
             { "muta", SpellEffectMode.Muta }, { "bomba", SpellEffectMode.Muta }, { "adesiva", SpellEffectMode.Muta }
         };
 
@@ -126,7 +124,7 @@ namespace MagicWorld.Magic.Voice
             _currentDraft = new SpellBlueprint
             {
                 outerTrigger = OuterRingTrigger.Clavis,
-                isLinked = false,
+                combineMode = CircleCombineMode.Fusion,
                 circles = new List<MagicCircleData>()
             };
             _lastProcessedTokenCount = 0;
@@ -186,6 +184,16 @@ namespace MagicWorld.Magic.Voice
             return bp;
         }
 
+        private static int FindCurrentFusionGroupStart(SpellBlueprint bp)
+        {
+            int start = bp.circles.Count - 1;
+            while (start > 0 && bp.GetLinkMode(start - 1) == CircleCombineMode.Fusion)
+            {
+                start--;
+            }
+            return start < 0 ? 0 : start;
+        }
+
         private static SpellBlueprint ParseTokens(string[] tokens, out bool recognizedAny, out bool hasTrigger)
         {
             recognizedAny = false;
@@ -194,7 +202,7 @@ namespace MagicWorld.Magic.Voice
             SpellBlueprint bp = new SpellBlueprint
             {
                 outerTrigger = OuterRingTrigger.Clavis,
-                isLinked = false,
+                combineMode = CircleCombineMode.Fusion,
                 circles = new List<MagicCircleData>()
             };
 
@@ -221,7 +229,6 @@ namespace MagicWorld.Magic.Voice
                         MagicCircleData second = active.Clone();
                         second.element = eB;
                         bp.circles.Add(second);
-                        bp.isLinked = true;
                         active = second;
                         activeHasElement = true;
                     }
@@ -243,22 +250,22 @@ namespace MagicWorld.Magic.Voice
                         MagicCircleData next = active.Clone();
                         next.element = elem;
                         bp.circles.Add(next);
-                        bp.isLinked = true;
                         active = next;
                         activeHasElement = true;
                     }
                     continue;
                 }
 
-                // 3. Forma (Orbis, Trias, Penta, Quadra)
+                // 3. Forma (Orbis, Trias, Penta, Quadra, Saltus, Custos)
                 if (ShapeAliases.TryGetValue(tok, out InvocationShape shape))
                 {
                     recognizedAny = true;
                     if (bp.circles.Count == 0) bp.circles.Add(active);
                     if (!activeHasShape)
                     {
-                        // Aplica forma a todos os círculos de fusão ainda sem forma explícita
-                        for (int c = 0; c < bp.circles.Count; c++) bp.circles[c].shape = shape;
+                        // Aplica forma apenas ao grupo atual de círculos em Fusão
+                        int groupStart = FindCurrentFusionGroupStart(bp);
+                        for (int c = groupStart; c < bp.circles.Count; c++) bp.circles[c].shape = shape;
                         activeHasShape = true;
                     }
                     else if (bp.circles.Count < SpellBlueprint.MaxCircles)
@@ -266,7 +273,6 @@ namespace MagicWorld.Magic.Voice
                         MagicCircleData next = active.Clone();
                         next.shape = shape;
                         bp.circles.Add(next);
-                        bp.isLinked = true;
                         active = next;
                     }
                     else
@@ -281,16 +287,23 @@ namespace MagicWorld.Magic.Voice
                 {
                     recognizedAny = true;
                     if (bp.circles.Count == 0) bp.circles.Add(active);
-                    for (int c = 0; c < bp.circles.Count; c++) bp.circles[c].trajectory = traj;
+                    int groupStart = FindCurrentFusionGroupStart(bp);
+                    for (int c = groupStart; c < bp.circles.Count; c++) bp.circles[c].trajectory = traj;
                     continue;
                 }
 
-                // 5. Localização
+                // 5. Localização (Pons / Columna automaticamente implicam Quadra se nenhuma forma foi dita ainda)
                 if (LocationAliases.TryGetValue(tok, out CastLocation loc))
                 {
                     recognizedAny = true;
                     if (bp.circles.Count == 0) bp.circles.Add(active);
-                    for (int c = 0; c < bp.circles.Count; c++) bp.circles[c].location = loc;
+                    int groupStart = FindCurrentFusionGroupStart(bp);
+                    for (int c = groupStart; c < bp.circles.Count; c++)
+                    {
+                        bp.circles[c].location = loc;
+                        if (!activeHasShape && (loc == CastLocation.Pons || loc == CastLocation.Columna))
+                            bp.circles[c].shape = InvocationShape.Quadra;
+                    }
                     continue;
                 }
 
@@ -299,19 +312,40 @@ namespace MagicWorld.Magic.Voice
                 {
                     recognizedAny = true;
                     if (bp.circles.Count == 0) bp.circles.Add(active);
-                    for (int c = 0; c < bp.circles.Count; c++) bp.circles[c].effectMode = eff;
+                    int groupStart = FindCurrentFusionGroupStart(bp);
+                    for (int c = groupStart; c < bp.circles.Count; c++) bp.circles[c].effectMode = eff;
                     continue;
                 }
 
-                // 0. Encadeamento no Impacto (Trigger / Gatilho) -> inicia próximo círculo em modo OnHitTrigger
+                // 0. Encadeamento no Impacto (Trigger / Gatilho) -> conecta o círculo atual ao próximo via link01 ou link12!
                 if (TriggerChainAliases.Contains(tok))
                 {
                     recognizedAny = true;
                     if (bp.circles.Count == 0) bp.circles.Add(active);
-                    bp.combineMode = CircleCombineMode.OnHitTrigger;
+                    int linkIdx = UnityEngine.Mathf.Clamp(bp.circles.Count - 1, 0, 1);
+                    bp.SetLinkMode(linkIdx, CircleCombineMode.OnHitTrigger);
                     if (bp.circles.Count < SpellBlueprint.MaxCircles)
                     {
-                        active = new MagicCircleData();
+                        active = new MagicCircleData { element = MagicElement.None };
+                        activeHasElement = false;
+                        activeHasShape = false;
+                        bp.circles.Add(active);
+                    }
+                    continue;
+                }
+
+                // 0b. Hospedeiro (Host / Hospedeiro) -> conecta o círculo atual ao próximo via link01 ou link12!
+                if (HostChainAliases.Contains(tok))
+                {
+                    recognizedAny = true;
+                    if (bp.circles.Count == 0) bp.circles.Add(active);
+                    int linkIdx = UnityEngine.Mathf.Clamp(bp.circles.Count - 1, 0, 1);
+                    bp.SetLinkMode(linkIdx, CircleCombineMode.Host);
+                    if (bp.circles.Count < SpellBlueprint.MaxCircles)
+                    {
+                        active = new MagicCircleData { element = MagicElement.None };
+                        activeHasElement = false;
+                        activeHasShape = false;
                         bp.circles.Add(active);
                     }
                     continue;
@@ -334,7 +368,6 @@ namespace MagicWorld.Magic.Voice
                     if (bp.circles[c].element == MagicElement.None)
                         bp.circles[c].element = MagicElement.Ignis;
                 }
-                bp.isLinked = bp.circles.Count > 1;
             }
 
             return bp;
@@ -351,6 +384,7 @@ namespace MagicWorld.Magic.Voice
             foreach (string k in EffectAliases.Keys) set.Add(k);
             foreach (string k in TriggerAliases.Keys) set.Add(k);
             foreach (string k in TriggerChainAliases) set.Add(k);
+            foreach (string k in HostChainAliases) set.Add(k);
             foreach (string k in ParryAliases) set.Add(k);
             return new List<string>(set);
         }

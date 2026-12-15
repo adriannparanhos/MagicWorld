@@ -30,6 +30,13 @@ namespace MagicWorld.Magic.Visuals
         private float _fovKickCurrent;
         private float _staffRecoilZ;
 
+        /// <summary>
+        /// Quando true (ex: MageCameraController ativo), SpellCameraFeedback NÃO sobrescreve _cam.transform.localPosition;
+        /// expõe apenas CurrentShakeOffset para ser somado sobre a posição da câmera (1ª ou 3ª pessoa).
+        /// </summary>
+        public bool ExternalPositionDriver { get; set; }
+        public Vector3 CurrentShakeOffset { get; private set; }
+
         public void Initialize(Camera cam, Transform firstPersonStaff = null)
         {
             _cam = cam != null ? cam : GetComponent<Camera>();
@@ -113,18 +120,20 @@ namespace MagicWorld.Magic.Visuals
 
             // 1. Camera Shake (impulso + tremor contínuo sutil em Flux)
             float activeShake = _shakeIntensity + (channeling ? _channelIntensity : 0f);
-            if (_hasBaseCamPos)
+            if (activeShake > 0.0005f)
             {
-                if (activeShake > 0.0005f)
-                {
-                    float nx = (Mathf.PerlinNoise(Time.time * 38f, 1.3f) - 0.5f) * 2f;
-                    float ny = (Mathf.PerlinNoise(2.7f, Time.time * 38f) - 0.5f) * 2f;
-                    _cam.transform.localPosition = _baseCamLocalPos + new Vector3(nx * activeShake, ny * activeShake, -activeShake * 0.45f);
-                }
-                else
-                {
-                    _cam.transform.localPosition = Vector3.Lerp(_cam.transform.localPosition, _baseCamLocalPos, dt * 16f);
-                }
+                float nx = (Mathf.PerlinNoise(Time.time * 38f, 1.3f) - 0.5f) * 2f;
+                float ny = (Mathf.PerlinNoise(2.7f, Time.time * 38f) - 0.5f) * 2f;
+                CurrentShakeOffset = new Vector3(nx * activeShake, ny * activeShake, -activeShake * 0.45f);
+            }
+            else
+            {
+                CurrentShakeOffset = Vector3.Lerp(CurrentShakeOffset, Vector3.zero, dt * 16f);
+            }
+
+            if (_hasBaseCamPos && !ExternalPositionDriver)
+            {
+                _cam.transform.localPosition = _baseCamLocalPos + CurrentShakeOffset;
             }
             _shakeIntensity = Mathf.MoveTowards(_shakeIntensity, 0f, dt * _shakeDecay * 0.12f);
 

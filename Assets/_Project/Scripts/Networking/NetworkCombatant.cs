@@ -33,6 +33,7 @@ namespace MagicWorld.Networking
         [Networked] private TickTimer DamageReductionTimer { get; set; }
         [Networked] private TickTimer BurnTimer { get; set; }
         [Networked] private float BurnDps { get; set; }
+        [Networked] private TickTimer WetTimer { get; set; }
         [Networked] private TickTimer MpRegenDampTimer { get; set; }
 
         // Fallback local para testes diretos sem NetworkRunner ativo
@@ -42,6 +43,7 @@ namespace MagicWorld.Networking
         private float _localDrUntil;
         private float _localBurnUntil;
         private float _localBurnDps;
+        private float _localWetUntil;
         private float _burnTickAccum;
         private string _burnAttackerId;
         private float _localMpDampUntil;
@@ -73,6 +75,10 @@ namespace MagicWorld.Networking
         public bool IsBurning => IsNetworkedActive
             ? !BurnTimer.ExpiredOrNotRunning(Runner)
             : Time.time < _localBurnUntil;
+
+        public bool IsWet => IsNetworkedActive
+            ? !WetTimer.ExpiredOrNotRunning(Runner)
+            : Time.time < _localWetUntil;
 
         private string _lastAttackerId;
 
@@ -317,11 +323,87 @@ namespace MagicWorld.Networking
             _burnTickAccum = 0f;
             _localBurnUntil = 0f;
             _localBurnDps = 0f;
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                {
+                    BurnTimer = default;
+                    BurnDps = 0f;
+                }
+                else
+                {
+                    RPC_CleanseBurn();
+                }
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_CleanseBurn()
+        {
+            if (!HasStateAuthority) return;
+            _burnTickAccum = 0f;
+            BurnTimer = default;
+            BurnDps = 0f;
+        }
+
+        public void RequestApplyWet(float duration)
+        {
+            if (duration <= 0f) return;
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    ApplyWetLocal(duration);
+                else
+                    RPC_ApplyWet(duration);
+            }
+            else
+            {
+                ApplyWetLocal(duration);
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ApplyWet(float duration)
+        {
+            if (!HasStateAuthority || IsDead) return;
+            ApplyWetLocal(Mathf.Clamp(duration, 0.5f, 10f));
+        }
+
+        private void ApplyWetLocal(float duration)
+        {
+            // Água apaga queimaduras ativas imediatamente!
+            _burnTickAccum = 0f;
+            _localBurnUntil = 0f;
+            _localBurnDps = 0f;
             if (IsNetworkedActive && HasStateAuthority)
             {
                 BurnTimer = default;
                 BurnDps = 0f;
+                WetTimer = TickTimer.CreateFromSeconds(Runner, duration);
             }
+            else
+            {
+                _localWetUntil = Time.time + duration;
+            }
+        }
+
+        public void CleanseWet()
+        {
+            _localWetUntil = 0f;
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    WetTimer = default;
+                else
+                    RPC_CleanseWet();
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_CleanseWet()
+        {
+            if (!HasStateAuthority) return;
+            WetTimer = default;
         }
 
         public void RequestApplyBurn(float dps, float duration, PlayerRef attacker, string attackerId = null)
@@ -350,8 +432,10 @@ namespace MagicWorld.Networking
         private void ApplyBurnLocal(float dps, float duration, string attackerId)
         {
             _burnAttackerId = attackerId;
+            _localWetUntil = 0f; // Fogo evapora o estado Molhado!
             if (IsNetworkedActive && HasStateAuthority)
             {
+                WetTimer = default;
                 BurnDps = Mathf.Max(BurnDps, dps);
                 BurnTimer = TickTimer.CreateFromSeconds(Runner, duration);
             }
@@ -460,7 +544,7 @@ namespace MagicWorld.Networking
             CurrentHP = Mathf.Max(0f, CurrentHP - finalDamage);
             bool killedTarget = CurrentHP <= 0f;
             Debug.Log($"[NetworkCombatant:{_identity?.PlayerId}] Recebeu {finalDamage:0.0} de dano (bruto={context.Amount:0.0}) de '{context.AttackerId}' | HP={CurrentHP:0.0}/{MaxHP:0.0}");
-            RPC_NotifyDamaged(finalDamage, context.HitPoint, (int)context.AttackerTeam, context.AttackerId ?? string.Empty, killedTarget);
+            RPC_NotifyDamaged(finalDamage, context.HitPoint, (int)context.AttackerTeam, context.AttackerId ?? string.Empty, killedTarget, context.SpellId ?? "Spell");
 
             if (killedTarget)
             {
@@ -473,11 +557,13 @@ namespace MagicWorld.Networking
         }
 
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-        private void RPC_NotifyDamaged(float amount, Vector3 hitPoint, int attackerTeam, string attackerId, NetworkBool wasKill)
+        private void RPC_NotifyDamaged(float amount, Vector3 hitPoint, int attackerTeam, string attackerId, NetworkBool wasKill, string sourceName = "Spell")
         {
+            MagicWorld.UI.FloatingDamageView.Spawn(amount, hitPoint, sourceName);
+
             if (_health != null)
             {
-                DamageContext ctx = new DamageContext(attackerId, (TeamId)attackerTeam, amount, hitPoint, "NetworkSpell");
+                DamageContext ctx = new DamageContext(attackerId, (TeamId)attackerTeam, amount, hitPoint, sourceName);
                 _health.NotifyDamagedVisual(ctx);
             }
 

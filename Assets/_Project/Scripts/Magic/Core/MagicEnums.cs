@@ -40,38 +40,33 @@ namespace MagicWorld.Magic.Core
         Nihil = 21     // Trevas + Gravidade (Buraco Negro)
     }
 
-    /// <summary>7 Formas / Círculos de Invocação oficiais.</summary>
+    /// <summary>6 Formas / Círculos de Invocação oficiais.</summary>
     public enum InvocationShape : byte
     {
-        Orbis = 0,   // Círculo ○ (ao redor do jogador)
+        Orbis = 0,   // Círculo ○ (campo físico local ao redor do jogador)
         Trias = 1,   // Triângulo △ (disparadas)
         Penta = 2,   // Pentagrama ☆ (em área)
-        Quadra = 3,  // Quadrado □ (cerco / barreiras)
+        Quadra = 3,  // Quadrado □ (cerco / barreiras / projetor)
         Saltus = 4,  // Mobilidade / Deslocamento / Teleporte
-        Custos = 5,  // Sentinela / Invocação Autônoma
-        Gladius = 6  // Lâmina / Corte Elemental
+        Custos = 5   // Sentinela / Invocação Autônoma
     }
 
-    /// <summary>Modo de combinação entre múltiplos círculos (Fusão vs Encadeamento no Impacto estilo Noita).</summary>
+    /// <summary>3 modos reais de interligação entre círculos (Circuito Composicional).</summary>
     public enum CircleCombineMode : byte
     {
-        Fusion = 0,       // Funde elementos / encadeia sequencialmente
-        OnHitTrigger = 1  // Círculo 1 dispara o Círculo 2 no exato ponto de impacto (Trigger)
+        Fusion = 0,       // Funde 2 elementos nas 21 fusões; se iguais, empilha massa/escala/raio
+        OnHitTrigger = 1, // Gatilho: Círculo N+1 nasce no exato ponto de impacto ou término do Círculo N
+        Host = 2          // Hospedeiro: Círculo N vira estrutura/corpo que carrega e dispara Círculo N+1
     }
 
-    /// <summary>10 Trajetórias Táticas oficiais focadas no ponto mirado.</summary>
+    /// <summary>5 Trajetórias Táticas oficiais focadas no ponto mirado.</summary>
     public enum SpellTrajectory : byte
     {
         Vor = 0,       // Direto (linha reta com velocidade máxima até a mira)
-        Arcus = 1,     // Curva / Flanco (abre lateralmente e faz curva fechada até a mira)
-        Sequor = 2,    // Perseguidor (~75% velocidade, homing suave no inimigo mais próximo da mira)
-        Spargo = 3,    // Leque / Rajada (divide em 3 projéteis/instâncias em leque -14°, 0°, +14°)
-        Reverbero = 4, // Ricochete (reflete no terreno/obstáculos até 3x; explode em alvo)
-        Helix = 5,     // Espiral (orbita em saca-rolhas ao redor do eixo até a mira)
-        Redeo = 6,     // Bumerangue (vai atravessando e retorna ao conjurador)
-        Fulgur = 7,    // Zigue-Zague / Relâmpago (quebras angulares rápidas)
-        Subter = 8,    // Subterrâneo (viaja sob o terreno deixando rastro e emerge)
-        Gyrus = 9      // Órbita Carregada (3 orbes orbitam 2s antes de disparar juntos)
+        Sequor = 1,    // Perseguidor (~75% velocidade, homing suave no inimigo mais próximo da mira)
+        Spargo = 2,    // Leque / Rajada (divide em 3 projéteis/instâncias em leque -14°, 0°, +14°)
+        Reverbero = 3, // Ricochete (reflete no terreno/obstáculos até 3x; explode em alvo)
+        Redeo = 4      // Bumerangue (vai atravessando e retorna ao conjurador)
     }
 
     /// <summary>Gatilho do Anel Externo.</summary>
@@ -81,24 +76,33 @@ namespace MagicWorld.Magic.Core
         Porta = 1   // Aberto (armadilha de toque / colisão / F)
     }
 
-    /// <summary>4 Localizações oficiais de conjuração.</summary>
+    /// <summary>6 Localizações / Formatos espaciais oficiais de conjuração.</summary>
     public enum CastLocation : byte
     {
-        Locus = 0,  // Do Cajado / Na Mira
-        Surgo = 1,  // Do Chão p/ Cima
-        Cado = 2,   // Do Céu p/ Baixo
-        Circum = 3  // Pinça Lateral (2 portais à esquerda e direita cruzando no alvo)
+        Locus = 0,   // Do Cajado / Na Mira (Prisão em Quadra)
+        Surgo = 1,   // Do Chão p/ Cima (Muralha em Quadra)
+        Cado = 2,    // Do Céu p/ Baixo
+        Circum = 3,  // Pinça Lateral (2 portais à esquerda e direita cruzando no alvo)
+        Pons = 4,    // Ponte / Rampa transitável inclinada na direção da mira (Quadra)
+        Columna = 5  // Pilar Elevador sob os pés ou na mira que ergue quem estiver em cima (Quadra)
     }
 
-    /// <summary>7 Efeitos / Modos de Disparo oficiais.</summary>
+    /// <summary>4 Efeitos / Modos de Disparo oficiais.</summary>
     public enum SpellEffectMode : byte
     {
-        Flux = 0,    // Contínuo (feixe/canalização/zona)
-        Pulsus = 1,  // Em intervalos (rajadas/pulsos/ondas)
-        Fragor = 2,  // Explosivo (detonação única brutal + voxels)
-        Pluvia = 3,  // Chuva / Saraivada contínua (Penta)
-        Ruptura = 4, // Cataclismo de terreno + forte knock-up (Penta)
-        Fissura = 5, // Fragmentação em 5 micro-projéteis em cone
-        Muta = 6     // Bomba-Relógio / Adesiva (gruda 2.5s e detona +35% dano)
+        Flux = 0,    // Contínuo / sustentado (feixe/canalização/campo)
+        Pulsus = 1,  // Ondas / rajadas ritmadas
+        Fragor = 2,  // Impacto / explosão única pesada (+ voxels)
+        Muta = 3     // Adesivo / atrasado 2.5s (+35% dano) ou absorção/retaliação
+    }
+
+    /// <summary>5 Arquétipos Visuais Procedurais para Magias de Área (Penta + Flux).</summary>
+    public enum FluxVisualArchetype : byte
+    {
+        Beam = 0,        // Pilar vertical (usa PF_VFX_VerticalBeam)
+        Vortex = 1,      // Funil / Tornado giratório
+        Storm = 2,       // Clima / Nuvem volumétrica larga e baixa
+        Singularity = 3, // Buraco Negro / Esfera preta + disco de acreção
+        Eruption = 4     // Picos/cristais emergindo do chão + fumaça/brasas
     }
 }

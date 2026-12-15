@@ -303,10 +303,9 @@ namespace MagicWorld.Magic.Execution
                         ExecuteOrbisTrapDetonation(trapPos, primary);
                         break;
 
-                    case InvocationShape.Gladius:
                     case InvocationShape.Custos:
                     case InvocationShape.Saltus:
-                        // Gladius, Custos e Saltus executam centrados/orientados a partir da armadilha
+                        // Custos e Saltus executam centrados/orientados a partir da armadilha
                         _executor.ExecuteResolvedSpell(_blueprint, _owner, launchOrigin, resolvedDir, trapPos, _castSeed);
                         break;
                 }

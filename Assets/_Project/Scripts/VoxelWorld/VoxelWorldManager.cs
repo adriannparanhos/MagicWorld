@@ -66,6 +66,8 @@ namespace MagicWorld.VoxelWorld
         public int CurrentWorldSeed => worldSeed;
 
         public event Action OnWorldGenerated;
+        public event Action OnAllChunksReady;
+        public event Action<Vector3> OnTerrainChunkRebuilt;
         public event Action<Vector3, int> OnBlocksExploded;
         public event Action<Vector3> OnManaCrystalBroken;
         public event Action<Vector3> OnMagmaVolatileDetonated;
@@ -84,8 +86,10 @@ namespace MagicWorld.VoxelWorld
         {
             // Seed fixa determinística (FIXED_WORLD_SEED = 42069) garante terreno e MeshColliders 100% idênticos em todos os jogadores desde o frame 0!
             worldSeed = FIXED_WORLD_SEED;
+            StylizedAtmosphereSetup.EnsureApplied();
             GenerateWorld();
             SnapSceneEntitiesToSurface();
+            MagicWorld.World.StylizedNatureGenerator.EnsureInstance();
         }
 
         public void GenerateWorldWithSeed(int seed)
@@ -123,7 +127,8 @@ namespace MagicWorld.VoxelWorld
             ClearExistingChunks();
             IsWorldReady = false;
 
-            Shader triplanarSh = Shader.Find("MagicWorld/StylizedTerrainTriplanar");
+            Shader stylizedTerrainSh = Shader.Find("Custom/Environment/StylizedVoxelTerrain");
+            Shader triplanarSh = stylizedTerrainSh ?? Shader.Find("MagicWorld/StylizedTerrainTriplanar");
             if (voxelMaterial == null)
             {
                 Shader sh = triplanarSh ?? Shader.Find("MagicWorld/VoxelAnimeToon") ?? Shader.Find("Universal Render Pipeline/Lit");
@@ -152,6 +157,8 @@ namespace MagicWorld.VoxelWorld
                 {
                     Vector2Int coord = new Vector2Int(cx, cz);
                     GameObject go = new GameObject($"Chunk_{cx}_{cz}");
+                    int terrainLayer = LayerMask.NameToLayer("Terrain");
+                    if (terrainLayer >= 0) go.layer = terrainLayer;
                     go.transform.SetParent(transform, false);
                     go.transform.position = new Vector3(cx * VoxelChunk.SizeX * blockSize, 0f, cz * VoxelChunk.SizeZ * blockSize);
 
@@ -227,11 +234,14 @@ namespace MagicWorld.VoxelWorld
 
             // Ordena os chunks restantes do centro para fora para carregamento progressivo suave
             deferredChunks.Sort((a, b) => a.ChunkCoord.sqrMagnitude.CompareTo(b.ChunkCoord.sqrMagnitude));
+            Physics.SyncTransforms();
             IsWorldReady = true;
             OnWorldGenerated?.Invoke();
 
             if (deferredChunks.Count > 0)
                 StartCoroutine(BuildDeferredChunksRoutine(deferredChunks));
+            else
+                OnAllChunksReady?.Invoke();
         }
 
         private IEnumerator BuildDeferredChunksRoutine(List<VoxelChunk> chunks)
@@ -248,6 +258,8 @@ namespace MagicWorld.VoxelWorld
                 idx = end;
                 yield return null;
             }
+            Physics.SyncTransforms();
+            OnAllChunksReady?.Invoke();
         }
 
         private void CarveDeepLake(float ox, float oz)
@@ -1040,6 +1052,9 @@ namespace MagicWorld.VoxelWorld
                 {
                     c.RebuildMesh();
                     rebuilt++;
+                    Physics.SyncTransforms();
+                    Vector3 chunkCenter = c.transform.position + new Vector3(VoxelChunk.SizeX * blockSize * 0.5f, 0f, VoxelChunk.SizeZ * blockSize * 0.5f);
+                    OnTerrainChunkRebuilt?.Invoke(chunkCenter);
                 }
             }
         }

@@ -16,6 +16,10 @@ namespace MagicWorld.Magic.Core
         public float BaseSpeed;
         public float BaseDamage;
         public float VoxelExplosionRadius;
+        public float ScaleMultiplier = 1f;
+        public float PowerMultiplier = 1f;
+        public int SameElementStacks = 1;
+        public FluxVisualArchetype VisualArchetype = FluxVisualArchetype.Beam;
 
         // Flags físicas oficiais
         public bool FreezesTarget;
@@ -36,6 +40,44 @@ namespace MagicWorld.Magic.Core
         public bool ObscuresVision;
 
         public bool IsFusion => Fusion != ElementalFusion.None;
+
+        public ResolvedElementProfile CloneWithPowerScale(float powerScale)
+        {
+            float clamped = Mathf.Clamp(powerScale, 0.15f, 3.0f);
+            return new ResolvedElementProfile
+            {
+                BaseElement = BaseElement,
+                Fusion = Fusion,
+                DisplayName = DisplayName,
+                DialectWord = DialectWord,
+                PrimaryColor = PrimaryColor,
+                EmissiveColor = EmissiveColor,
+                ManaCost = ManaCost,
+                BaseSpeed = BaseSpeed,
+                BaseDamage = BaseDamage * clamped,
+                VoxelExplosionRadius = VoxelExplosionRadius,
+                ScaleMultiplier = ScaleMultiplier,
+                PowerMultiplier = PowerMultiplier * clamped,
+                SameElementStacks = SameElementStacks,
+                VisualArchetype = VisualArchetype,
+                FreezesTarget = FreezesTarget,
+                CreatesIce = CreatesIce,
+                CreatesMud = CreatesMud,
+                CreatesMagma = CreatesMagma,
+                PullsObjects = PullsObjects,
+                PushesTargets = PushesTargets,
+                PiercesWalls = PiercesWalls,
+                NegatesSpells = NegatesSpells,
+                DrainsMana = DrainsMana,
+                BlindsTarget = BlindsTarget,
+                ReflectsProjectiles = ReflectsProjectiles,
+                HighStructureDurability = HighStructureDurability,
+                SplitsOnCast = SplitsOnCast,
+                ChainLightning = ChainLightning,
+                CorrodesBlocks = CorrodesBlocks,
+                ObscuresVision = ObscuresVision
+            };
+        }
     }
 
     /// <summary>
@@ -126,29 +168,77 @@ namespace MagicWorld.Magic.Core
             if (blueprint == null || blueprint.IsEmpty)
                 return GetBaseProfile(MagicElement.Ignis);
 
-            // Em modo OnHitTrigger (estilo Noita), cada círculo mantém seu próprio elemento e soma o custo de MP total
-            if (blueprint.combineMode == CircleCombineMode.OnHitTrigger && blueprint.circles.Count >= 2)
+            int count = blueprint.circles.Count;
+            if (count == 1)
             {
-                ResolvedElementProfile primary = GetBaseProfile(blueprint.circles[0].element != MagicElement.None ? blueprint.circles[0].element : MagicElement.Ignis);
-                float totalMana = primary.ManaCost;
-                for (int i = 1; i < blueprint.circles.Count; i++)
+                MagicElement e0 = blueprint.circles[0].element != MagicElement.None ? blueprint.circles[0].element : MagicElement.Ignis;
+                return GetBaseProfile(e0);
+            }
+
+            CircleCombineMode link01 = blueprint.GetLinkMode(0);
+            CircleCombineMode link12 = blueprint.GetLinkMode(1);
+
+            // Caso A: Conector 0->1 é Gatilho ou Hospedeiro -> C0 é o corpo/portador primário e C1(..C2) é sub-receita
+            if (link01 == CircleCombineMode.OnHitTrigger || link01 == CircleCombineMode.Host)
+            {
+                MagicElement e0 = blueprint.circles[0].element != MagicElement.None ? blueprint.circles[0].element : MagicElement.Ignis;
+                ResolvedElementProfile primary = GetBaseProfile(e0);
+
+                // Calcula o custo real da sub-receita (C1 ou C1..C2 respeitando link12)
+                SpellBlueprint subBp = new SpellBlueprint
                 {
-                    ResolvedElementProfile sub = GetBaseProfile(blueprint.circles[i].element != MagicElement.None ? blueprint.circles[i].element : MagicElement.Ignis);
-                    totalMana += sub.ManaCost * 0.85f;
-                }
-                primary.ManaCost = totalMana;
+                    outerTrigger = OuterRingTrigger.Clavis,
+                    combineMode = count >= 3 ? (link01 == CircleCombineMode.Host && link12 == CircleCombineMode.Fusion ? CircleCombineMode.Fusion : link12) : CircleCombineMode.Fusion
+                };
+                for (int i = 1; i < count; i++)
+                    subBp.circles.Add(blueprint.circles[i].Clone());
+
+                ResolvedElementProfile subProf = Resolve(subBp);
+                float modeTax = link01 == CircleCombineMode.Host ? 1.05f : 0.90f;
+                primary.ManaCost = Mathf.Clamp(primary.ManaCost + subProf.ManaCost * modeTax, 10f, 100f);
                 return primary;
             }
 
+            // Caso B: 3 círculos onde (C0 + C1) estão em Fusão/Empilhamento, mas C1->C2 é Gatilho ou Hospedeiro!
+            // Ex: (Aqua + Ventus = Glacies) -> [OnHitTrigger] -> Penta Gravis
+            if (count >= 3 && (link12 == CircleCombineMode.OnHitTrigger || link12 == CircleCombineMode.Host))
+            {
+                ResolvedElementProfile fusedPrimary = ResolveFusedRange(blueprint.circles, 0, 2);
+                MagicElement e2 = blueprint.circles[2].element != MagicElement.None ? blueprint.circles[2].element : MagicElement.Ignis;
+                ResolvedElementProfile tailProf = GetBaseProfile(e2);
+                float tailTax = link12 == CircleCombineMode.Host ? 1.05f : 0.90f;
+                fusedPrimary.ManaCost = Mathf.Clamp(fusedPrimary.ManaCost + tailProf.ManaCost * tailTax, 10f, 100f);
+                return fusedPrimary;
+            }
+
+            // Caso C: Fusão / Empilhamento completo de todos os círculos (2 ou 3 círculos em Fusion)
+            return ResolveFusedRange(blueprint.circles, 0, count);
+        }
+
+        public static ResolvedElementProfile ResolveFusedRange(IReadOnlyList<MagicCircleData> circles, int startIndex, int count)
+        {
             MagicElement first = MagicElement.None;
             MagicElement second = MagicElement.None;
+            int sameElementCount = 0;
+            int end = Mathf.Min(circles.Count, startIndex + count);
 
-            for (int i = 0; i < blueprint.circles.Count; i++)
+            for (int i = startIndex; i < end; i++)
             {
-                MagicElement e = blueprint.circles[i].element;
+                MagicElement e = circles[i].element;
                 if (e == MagicElement.None) continue;
-                if (first == MagicElement.None) first = e;
-                else if (e != first && second == MagicElement.None) { second = e; break; }
+                if (first == MagicElement.None)
+                {
+                    first = e;
+                    sameElementCount = 1;
+                }
+                else if (e == first)
+                {
+                    sameElementCount++;
+                }
+                else if (second == MagicElement.None)
+                {
+                    second = e;
+                }
             }
 
             ResolvedElementProfile profile;
@@ -158,15 +248,28 @@ namespace MagicWorld.Magic.Core
                 profile = fusion != ElementalFusion.None
                     ? GetFusionProfile(fusion, first)
                     : GetBaseProfile(first);
+                // Se houver 3 círculos em fusão (ex: Fusão + 3º círculo empilhando escala), adiciona bônus moderado
+                if (count >= 3)
+                {
+                    profile.ScaleMultiplier = 1.25f;
+                    profile.BaseDamage *= 1.18f;
+                }
             }
             else
             {
                 profile = GetBaseProfile(first != MagicElement.None ? first : MagicElement.Ignis);
+                if (sameElementCount > 1)
+                {
+                    // Empilhamento do mesmo elemento (ex: Terra + Terra -> massa/escala/raio maiores!)
+                    profile.SameElementStacks = sameElementCount;
+                    profile.ScaleMultiplier = 1f + (sameElementCount - 1) * 0.45f;
+                    profile.BaseDamage *= 1f + (sameElementCount - 1) * 0.40f;
+                    profile.VoxelExplosionRadius *= 1f + (sameElementCount - 1) * 0.35f;
+                }
             }
 
-            // Custo de MP escala com número de círculos e interligação
-            int extraCircles = Mathf.Max(0, blueprint.circles.Count - 1);
-            profile.ManaCost = Mathf.Clamp(profile.ManaCost + extraCircles * 10f + (blueprint.isLinked && extraCircles > 0 ? 5f : 0f), 10f, 95f);
+            int extraCircles = Mathf.Max(0, (end - startIndex) - 1);
+            profile.ManaCost = Mathf.Clamp(profile.ManaCost + extraCircles * 12f, 10f, 95f);
             return profile;
         }
 
@@ -256,6 +359,7 @@ namespace MagicWorld.Magic.Core
             {
                 BaseElement = baseElem,
                 Fusion = fusion,
+                VisualArchetype = ResolveFluxArchetype(baseElem, fusion),
                 DisplayName = name,
                 DialectWord = dialect,
                 PrimaryColor = col,
@@ -281,6 +385,60 @@ namespace MagicWorld.Magic.Core
                 CorrodesBlocks = corrodes,
                 ObscuresVision = obscures
             };
+        }
+        public static FluxVisualArchetype ResolveFluxArchetype(MagicElement baseElem, ElementalFusion fusion)
+        {
+            if (fusion != ElementalFusion.None)
+            {
+                switch (fusion)
+                {
+                    // Beam: Solis, Fulgur, Quasar, Prisma
+                    case ElementalFusion.Solis:
+                    case ElementalFusion.Fulgur:
+                    case ElementalFusion.Quasar:
+                    case ElementalFusion.Prisma:
+                        return FluxVisualArchetype.Beam;
+
+                    // Vortex: Vortex, Inferna, Arena, Abyssus
+                    case ElementalFusion.Vortex:
+                    case ElementalFusion.Inferna:
+                    case ElementalFusion.Arena:
+                    case ElementalFusion.Abyssus:
+                        return FluxVisualArchetype.Vortex;
+
+                    // Storm: Glacies, Nebula, Venenum, Cineris, Lutum
+                    case ElementalFusion.Glacies:
+                    case ElementalFusion.Nebula:
+                    case ElementalFusion.Venenum:
+                    case ElementalFusion.Cineris:
+                    case ElementalFusion.Lutum:
+                        return FluxVisualArchetype.Storm;
+
+                    // Singularity: Nihil, Vacuus, Eclipsa
+                    case ElementalFusion.Nihil:
+                    case ElementalFusion.Vacuus:
+                    case ElementalFusion.Eclipsa:
+                        return FluxVisualArchetype.Singularity;
+
+                    // Eruption: Vulcan, Crysta, Obside, Seismos, Stella
+                    case ElementalFusion.Vulcan:
+                    case ElementalFusion.Crysta:
+                    case ElementalFusion.Obside:
+                    case ElementalFusion.Seismos:
+                    case ElementalFusion.Stella:
+                        return FluxVisualArchetype.Eruption;
+                }
+            }
+
+            switch (baseElem)
+            {
+                case MagicElement.Ventus: return FluxVisualArchetype.Vortex;
+                case MagicElement.Aqua:   return FluxVisualArchetype.Storm;
+                case MagicElement.Gravis:
+                case MagicElement.Umbra:  return FluxVisualArchetype.Singularity;
+                case MagicElement.Terra:  return FluxVisualArchetype.Eruption;
+                default:                  return FluxVisualArchetype.Beam; // Lux, Ignis
+            }
         }
     }
 }

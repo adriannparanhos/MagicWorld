@@ -1,5 +1,7 @@
 using Fusion;
+using MagicWorld.Magic.Core;
 using MagicWorld.VoxelWorld;
+using MagicWorld.World;
 using UnityEngine;
 
 namespace MagicWorld.Networking
@@ -82,6 +84,28 @@ namespace MagicWorld.Networking
             {
                 VoxelWorldManager.Instance.DestroyBlockAtLocal(worldPos);
             }
+        }
+
+        /// <summary>
+        /// Sincroniza reações químicas de superfície (VoxelSurfaceStateManager) entre todos os clientes no GameMode.Shared.
+        /// </summary>
+        public void RequestApplyElementToSurface(Vector3 worldPos, float radius, byte elementByte, byte fusionByte, Vector3 windDir, PlayerRef caster)
+        {
+            if (Object != null && Object.IsValid && Runner != null && Runner.IsRunning)
+            {
+                RPC_ApplyElementToSurface(worldPos, radius, elementByte, fusionByte, windDir, caster);
+                return;
+            }
+
+            VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurfaceLocal(
+                worldPos, radius, (MagicElement)elementByte, (ElementalFusion)fusionByte, windDir, caster);
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.All)]
+        public void RPC_ApplyElementToSurface(Vector3 worldPos, float radius, byte elementByte, byte fusionByte, Vector3 windDir, PlayerRef caster)
+        {
+            VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurfaceLocal(
+                worldPos, radius, (MagicElement)elementByte, (ElementalFusion)fusionByte, windDir, caster);
         }
     }
 }

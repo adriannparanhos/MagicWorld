@@ -2011,6 +2011,74 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!1 &1882051000
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1882051002}
+  - component: {fileID: 1882051001}
+  m_Layer: 0
+  m_Name: OrganicGrassField
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1882051001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1882051000}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c204a928bccacd44398fde4f9f2c7ed7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.World.OrganicGrassFieldRenderer
+  commonGrassMesh: {fileID: 4300000, guid: f0819a2c8f014f849bcb2b81a6bcb2b2, type: 2}
+  tallGrassMesh: {fileID: 4300000, guid: 7b9c024ff5ff2864b86eaf657cdfa237, type: 2}
+  flowerGrassMesh: {fileID: 4300000, guid: c3ce78d3ea7b9484a886f1aad146024e, type: 2}
+  grassMaterial: {fileID: 2100000, guid: 641900a17bd166e44a71ff85d4b91bfd, type: 2}
+  terrainLayer:
+    serializedVersion: 2
+    m_Bits: 64
+  fieldSize: {x: 160, y: 160}
+  chunkSize: 16
+  raycastStartHeight: 50
+  raycastMaxDistance: 120
+  minSurfaceNormalY: 0.78
+  randomSeed: 1337
+  spacing: 0.55
+  positionJitter: 0.42
+  clumpingScale: 0.065
+  clumpingThreshold: 0.28
+  tallGrassChance: 0.25
+  flowerChance: 0.08
+  scaleRange: {x: 0.8, y: 1.35}
+  terrainNormalAlignment: 0.35
+  targetCamera: {fileID: 0}
+  maxRenderDistance: 55
+  receiveShadows: 1
+--- !u!4 &1882051002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1882051000}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1889633674
 GameObject:
   m_ObjectHideFlags: 0
@@ -3046,3 +3114,4 @@ SceneRoots:
   - {fileID: 1154648452}
   - {fileID: 691664655}
   - {fileID: 442043294}
+  - {fileID: 1882051002}

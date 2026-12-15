@@ -151,6 +151,10 @@ namespace MagicWorld.Presentation
             held.transform.localScale = Vector3.one * 1.15f;
 
             BuildStaffGeometry(held.transform, staffIndex, includeLight: false, outlineWidth: 0.015f);
+
+            GameObject tip = new GameObject("ThirdPersonStaffTip");
+            tip.transform.SetParent(held.transform, false);
+            tip.transform.localPosition = new Vector3(0f, 0.80f, 0.12f);
             return held;
         }
 

@@ -32,13 +32,30 @@ namespace MagicWorld.Networking
 
         private string _hostArmedBlueprintJson;
         private int _castSequence;
+        private float _localCooldownUntil;
+
+        /// <summary>
+        /// Cooldown escalado pela complexidade da magia (1 círculo = 0.60s, 2 círculos = 1.10s, 3 círculos = 1.75s).
+        /// Magias rápidas de 1 círculo fluem em duelos, enquanto combos pesados de 3 círculos exigem comprometimento tático.
+        /// </summary>
+        public static float ComputeCastCooldown(MagicWorld.Magic.Core.SpellBlueprint bp)
+        {
+            int count = bp != null && bp.circles != null ? Mathf.Clamp(bp.circles.Count, 1, MagicWorld.Magic.Core.SpellBlueprint.MaxCircles) : 1;
+            switch (count)
+            {
+                case 1:  return 0.60f;
+                case 2:  return 1.10f;
+                default: return 1.75f;
+            }
+        }
 
         private void Awake()
         {
             _combatant = GetComponent<NetworkCombatant>();
             _magePlayer = GetComponent<NetworkMagePlayer>();
             _graphExecutor = GetComponent<AtelierGraphExecutor>();
-            _modularExecutor = GetComponent<ModularSpellExecutor>() ?? gameObject.AddComponent<ModularSpellExecutor>();
+            _modularExecutor = GetComponent<ModularSpellExecutor>();
+            if (_modularExecutor == null) _modularExecutor = gameObject.AddComponent<ModularSpellExecutor>();
             _localAuthority = GetComponent<LocalSpellAuthority>();
             _identity = GetComponent<CombatantIdentity>();
         }
@@ -67,7 +84,13 @@ namespace MagicWorld.Networking
             bool isValidNetworked = Object != null && Object.IsValid && Runner != null && Runner.IsRunning;
             if (!isValidNetworked)
             {
-                // Fallback offline / teste direto sem Runner
+                // Fallback offline / teste direto sem Runner (respeita cooldown escalado localmente)
+                if (Time.time < _localCooldownUntil)
+                {
+                    Debug.LogWarning("[NetworkSpellCaster] Bloqueado offline: magia em cooldown.");
+                    return false;
+                }
+                _localCooldownUntil = Time.time + ComputeCastCooldown(blueprint);
                 ExecuteModularLocally(netBp, origin, aimPoint, dir);
                 return true;
             }
@@ -130,12 +153,12 @@ namespace MagicWorld.Networking
             if (_identity != null && string.IsNullOrEmpty(_identity.PlayerId))
                 _identity.Initialize($"Player_{resolvedAttacker.PlayerId}", _combatant.Team);
 
-            // Semente determinística gerada no Host para Arcus/Helix idênticos em todos os clientes
+            // Semente determinística gerada no Host para trajetórias idênticas em todos os clientes
             netBp.CastSeed = ++_castSequence + (Runner != null ? Runner.Tick.Raw : 0);
 
             if (Runner != null)
             {
-                AtelierCooldownTimer = TickTimer.CreateFromSeconds(Runner, 0.85f);
+                AtelierCooldownTimer = TickTimer.CreateFromSeconds(Runner, ComputeCastCooldown(bp));
                 if (Runner.GameMode == GameMode.Single)
                 {
                     ExecuteModularLocally(netBp, safeOrigin, aimPoint, safeDir);
@@ -238,12 +261,57 @@ namespace MagicWorld.Networking
 
         private void ExecuteModularLocally(NetworkSpellBlueprint netBp, Vector3 castOrigin, Vector3 aimPoint, Vector3 aimDir)
         {
-            if (_modularExecutor == null) _modularExecutor = GetComponent<ModularSpellExecutor>() ?? gameObject.AddComponent<ModularSpellExecutor>();
+            if (_modularExecutor == null)
+            {
+                _modularExecutor = GetComponent<ModularSpellExecutor>();
+                if (_modularExecutor == null) _modularExecutor = gameObject.AddComponent<ModularSpellExecutor>();
+            }
             MagicWorld.Magic.Core.SpellBlueprint bp = netBp.ToBlueprint();
             if (bp == null || bp.IsEmpty) return;
 
             _magePlayer?.TriggerCastAnimation();
             _modularExecutor.ExecuteSpell(bp, _identity, castOrigin, aimDir, aimPoint, netBp.CastSeed);
+        }
+
+        /// <summary>
+        /// Disparo autoritativo de payload OnHitTrigger em GameMode.Shared:
+        /// Apenas o conjurador autoritativo (HasStateAuthority) resolve o ponto exato de impacto e transmite via RPC
+        /// para que todos os clientes instanciem a magia secundária (ex: Buraco Negro) na mesma coordenada mundial!
+        /// </summary>
+        public void DispatchTriggeredPayloadAuthoritative(MagicWorld.Magic.Core.SpellBlueprint payload, Vector3 hitPos, Vector3 hitDir, int seed, float powerScale = 0.85f)
+        {
+            if (payload == null || payload.IsEmpty) return;
+
+            bool isValidNetworked = Object != null && Object.IsValid && Runner != null && Runner.IsRunning;
+            if (isValidNetworked && Runner.GameMode != GameMode.Single)
+            {
+                // Em multiplayer Shared, clientes remotos NÃO disparam localmente (aguardam o RPC autoritativo do dono!)
+                if (!HasStateAuthority) return;
+                NetworkSpellBlueprint netPayload = payload.ToNetworkStruct(seed);
+                RPC_ExecuteTriggeredPayload(netPayload, hitPos, hitDir, powerScale);
+                return;
+            }
+
+            if (_modularExecutor == null)
+            {
+                _modularExecutor = GetComponent<ModularSpellExecutor>();
+                if (_modularExecutor == null) _modularExecutor = gameObject.AddComponent<ModularSpellExecutor>();
+            }
+            _modularExecutor.ExecuteResolvedSpell(payload, _identity, hitPos, hitDir, hitPos, seed, powerScale);
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.All)]
+        public void RPC_ExecuteTriggeredPayload(NetworkSpellBlueprint netPayload, Vector3 hitPos, Vector3 hitDir, float powerScale)
+        {
+            if (_modularExecutor == null)
+            {
+                _modularExecutor = GetComponent<ModularSpellExecutor>();
+                if (_modularExecutor == null) _modularExecutor = gameObject.AddComponent<ModularSpellExecutor>();
+            }
+            MagicWorld.Magic.Core.SpellBlueprint payload = netPayload.ToBlueprint();
+            if (payload == null || payload.IsEmpty) return;
+
+            _modularExecutor.ExecuteResolvedSpell(payload, _identity, hitPos, hitDir, hitPos, netPayload.CastSeed, powerScale);
         }
 
         [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]

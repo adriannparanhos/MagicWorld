@@ -76,6 +76,7 @@ namespace MagicWorld.Combat
             }
 
             _currentHealth = Mathf.Max(0f, _currentHealth - finalDamage);
+            MagicWorld.UI.FloatingDamageView.Spawn(finalDamage, context.HitPoint, context.SpellId);
             OnDamaged?.Invoke(context);
             OnHealthChanged?.Invoke(_currentHealth, maxHealth);
 

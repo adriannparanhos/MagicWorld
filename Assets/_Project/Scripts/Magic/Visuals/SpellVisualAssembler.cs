@@ -253,6 +253,63 @@ namespace MagicWorld.Magic.Visuals
             return root;
         }
 
+        /// <summary>
+        /// Telegrafia PvP para projéteis carregados com OnHitTrigger (Estilo Noita / Counter-Play justo):
+        /// Anexa um duplo anel rúnico giratório + núcleo satélite na cor do elemento/fusão engatilhado,
+        /// permitindo que o adversário identifique visualmente em voo que o projétil guarda uma segunda magia!
+        /// </summary>
+        public static GameObject AttachTriggerPayloadTelegraph(GameObject projectileRoot, SpellBlueprint onHitPayload)
+        {
+            if (projectileRoot == null || onHitPayload == null || onHitPayload.IsEmpty) return null;
+
+            ResolvedElementProfile payloadProf = ElementalFusionResolver.Resolve(onHitPayload);
+            SpellElementFlyweight fw = SpellElementFlyweight.Get(payloadProf);
+            Material sharedAddMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+
+            GameObject telegraphRoot = new GameObject($"TriggerPayloadTelegraphRing_{payloadProf.DialectWord}");
+            telegraphRoot.transform.SetParent(projectileRoot.transform, false);
+            telegraphRoot.transform.localPosition = Vector3.zero;
+            telegraphRoot.transform.localRotation = Quaternion.identity;
+
+            // Anel rúnico externo perpendicular à trajetória girando rápido
+            GameObject ringOuter = new GameObject("TriggerOuterRuneRing");
+            ringOuter.transform.SetParent(telegraphRoot.transform, false);
+            LineRenderer lrOuter = ringOuter.AddComponent<LineRenderer>();
+            ConfigureTelegraphRing(lrOuter, sharedAddMat, fw.PrimaryColor, fw.HdrCoreColor, radius: 0.58f, width: 0.055f, segments: 24);
+            ringOuter.AddComponent<SpellPartAnimator>().Configure(new Vector3(0f, 0f, 420f), 0.10f, 16f);
+
+            // Segundo anel inclinado giroscópico na cor do payload interno
+            GameObject ringGyro = new GameObject("TriggerGyroRing");
+            ringGyro.transform.SetParent(telegraphRoot.transform, false);
+            ringGyro.transform.localRotation = Quaternion.Euler(55f, 35f, 0f);
+            LineRenderer lrGyro = ringGyro.AddComponent<LineRenderer>();
+            ConfigureTelegraphRing(lrGyro, sharedAddMat, fw.SecondaryColor, fw.HdrOuterColor, radius: 0.44f, width: 0.042f, segments: 20);
+            ringGyro.AddComponent<SpellPartAnimator>().Configure(new Vector3(260f, 320f, 0f), 0f, 0f);
+
+            return telegraphRoot;
+        }
+
+        private static void ConfigureTelegraphRing(LineRenderer lr, Material mat, Color primary, Color hdr, float radius, float width, int segments)
+        {
+            lr.useWorldSpace = false;
+            lr.loop = true;
+            lr.positionCount = segments;
+            lr.startWidth = width;
+            lr.endWidth = width;
+            lr.numCapVertices = 0;
+            lr.sharedMaterial = mat;
+            lr.startColor = primary;
+            lr.endColor = hdr;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            SpellElementFlyweight.ApplyColorWithPropertyBlock(lr, primary, hdr);
+
+            for (int i = 0; i < segments; i++)
+            {
+                float a = (i / (float)segments) * Mathf.PI * 2f;
+                lr.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f));
+            }
+        }
+
         // ==================== 3. TRIAS + FLUX — PREFAB HERO ZOLTRAAK (REGRA DOS 4 TEMPOS) ====================
         public static ZoltraakBeamController SpawnHeroZoltraakBeam(
             ResolvedElementProfile prof,

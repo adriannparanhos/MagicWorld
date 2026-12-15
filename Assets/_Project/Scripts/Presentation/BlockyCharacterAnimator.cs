@@ -27,11 +27,20 @@ namespace MagicWorld.Presentation
         private Vector3 _lastPosition;
         private float _walkCycle;
         private float _castTimer;
+        private float _grandCastTimer;
+        private float _grandCastDuration;
         private bool _holdingGrimoire;
 
         public Transform LeftArmPivot => leftArmPivot;
+        public Transform RightArmPivot => rightArmPivot;
 
         public void SetHoldingGrimoire(bool holding) => _holdingGrimoire = holding;
+
+        public void SetFirstPersonHeadHidden(bool hidden)
+        {
+            hideHeadForFirstPerson = hidden;
+            ApplyHeadVisibility();
+        }
 
         public void ConfigurePivots(
             Transform head,
@@ -95,7 +104,17 @@ namespace MagicWorld.Presentation
                 leftArmPivot.localRotation = Quaternion.Slerp(leftArmPivot.localRotation, targetLeft, dt * 12f);
             }
 
-            if (_castTimer > 0f)
+            if (_grandCastTimer > 0f)
+            {
+                // Animação épica de conjuração de 3º círculo: ergue ambos os braços + cajado para o alto vibrando energia!
+                _grandCastTimer = Mathf.Max(0f, _grandCastTimer - dt);
+                float p = 1f - (_grandCastTimer / Mathf.Max(0.1f, _grandCastDuration));
+                float vib = Mathf.Sin(Time.time * 42f) * (3.5f * p);
+                float raise = Mathf.Lerp(-40f, -148f, Mathf.Clamp01(p * 1.4f));
+                if (rightArmPivot != null) rightArmPivot.localRotation = Quaternion.Euler(raise + vib, 0f, -14f);
+                if (leftArmPivot != null) leftArmPivot.localRotation = Quaternion.Euler(raise - vib, 0f, 14f);
+            }
+            else if (_castTimer > 0f)
             {
                 _castTimer = Mathf.Max(0f, _castTimer - dt);
                 float p = 1f - (_castTimer / Mathf.Max(0.05f, castRaiseDuration));
@@ -116,6 +135,17 @@ namespace MagicWorld.Presentation
             else if (rightArmPivot != null)
             {
                 rightArmPivot.localRotation = Quaternion.Euler(swing * 0.85f, 0f, 0f);
+            }
+        }
+
+        public void TriggerGrandCastAnimation(float duration = 2.0f)
+        {
+            _grandCastDuration = Mathf.Max(0.5f, duration);
+            _grandCastTimer = _grandCastDuration;
+            if (rightArmPivot != null)
+            {
+                BlockyStaffCrystalSpinner spinner = rightArmPivot.GetComponentInChildren<BlockyStaffCrystalSpinner>(true);
+                spinner?.TriggerCastPulse();
             }
         }
 

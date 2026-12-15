@@ -728,12 +728,7 @@ namespace MagicWorld.Magic.Voice
                 return false;
             }
 
-            Camera cam = local.PlayerCamera != null ? local.PlayerCamera : Camera.main;
-            Vector3 origin = local.SpellSpawnPoint != null ? local.SpellSpawnPoint.position : local.transform.position + Vector3.up * 1.45f;
-            Vector3 dir = cam != null ? cam.transform.forward : local.transform.forward;
-            Vector3 aimPoint = origin + dir * 24f;
-            if (cam != null && Physics.Raycast(cam.transform.position, dir, out RaycastHit hit, 50f, ~0, QueryTriggerInteraction.Ignore))
-                aimPoint = hit.point;
+            local.GetCrosshairAim(out Vector3 origin, out Vector3 dir, out Vector3 aimPoint, 50f);
 
             bool ok = caster.RequestCastModularSpell(bp, origin, dir, aimPoint);
             if (!ok) blockReason = "Bloqueado pelo NetworkSpellCaster";
@@ -879,6 +874,8 @@ namespace MagicWorld.Magic.Voice
                 new Color(0.03f, 0.05f, 0.10f, 0.80f), MenuUIHelpers.CyanBorder, cornerOrnaments: false);
             Image dbgImg = dbgPanel.GetComponent<Image>();
             if (dbgImg != null) dbgImg.raycastTarget = false;
+            // Oculta o painel de debug do microfone para manter a HUD limpa durante o jogo
+            dbgPanel.SetActive(false);
 
             _debugPanelText = MenuUIHelpers.CreateLabel(dbgPanel.transform, "", 13.5f, new Color(0.86f, 0.94f, 1f),
                 TextAlignmentOptions.TopLeft, FontStyles.Normal, 110f);
