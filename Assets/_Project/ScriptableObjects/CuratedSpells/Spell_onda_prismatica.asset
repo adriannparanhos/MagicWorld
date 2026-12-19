@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_onda_prismatica
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: onda_prismatica
+  displayName: "Onda Prism\xE1tica"
+  voiceAliases:
+  - "onda prism\xE1tica"
+  - onda prismatica
+  elements: 010205y
+  archetype: 8
+  interactionTags: 131078
+  manaCost: 36
+  damage: 42
+  cooldown: 3.8
+  duration: 2.1
+  range: 32
+  speed: 22
+  radius: 7.5
+  integrity: 40
+  forceStrength: 18
+  primaryColor: {r: 0.5566667, g: 0.62666667, b: 0.5166667, a: 1}
+  visualPrefab: {fileID: 5457556987877845204, guid: 8af80576cbc015a4da676889632318eb, type: 3}
+  impactPrefab: {fileID: 7083284170767864758, guid: 5298a9d174311f24993559d24f0b462a, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: cbabab23c893648bda632823ccbe5d31, type: 3}
+    launchClip: {fileID: 8300000, guid: cbabab23c893648bda632823ccbe5d31, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 84f6b254293cc104aa7a89f681a1a9f0, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 670023a95d5524aa79ad7583b1534d22, type: 3}
+    volume: 0.92
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3

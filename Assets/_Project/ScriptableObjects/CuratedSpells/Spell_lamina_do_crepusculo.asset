@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_lamina_do_crepusculo
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: lamina_do_crepusculo
+  displayName: "L\xE2mina do Crep\xFAsculo"
+  voiceAliases:
+  - "l\xE2mina do crep\xFAsculo"
+  - lamina do crepusculo
+  elements: 0506y
+  archetype: 1
+  interactionTags: 65600
+  manaCost: 28
+  damage: 32
+  cooldown: 2
+  duration: 2.8
+  range: 34
+  speed: 22
+  radius: 3
+  integrity: 40
+  forceStrength: 14
+  primaryColor: {r: 0.59000003, g: 0.51, b: 0.315, a: 1}
+  visualPrefab: {fileID: 4834188184626391746, guid: 3d47964909a654144865f46576c5f998, type: 3}
+  impactPrefab: {fileID: 6290255538298930368, guid: defe434cb4ecce442a9edf8df9e23e08, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 81dbc2b345d4a4d8aa98f60aa04e5145, type: 3}
+    launchClip: {fileID: 8300000, guid: 81dbc2b345d4a4d8aa98f60aa04e5145, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: d8155816a15d8ca449d9dbbfd8825c59, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: a15c0f3fe74004cf89b51cfd5604f582, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 1.02
+    maxPitch: 1.18
+    loopFadeOutSeconds: 0.3

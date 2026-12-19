@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_camara_sem_ar
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: camara_sem_ar
+  displayName: "C\xE2mara Sem Ar"
+  voiceAliases:
+  - "c\xE2mara sem ar"
+  - camara sem ar
+  elements: 0304y
+  archetype: 2
+  interactionTags: 131096
+  manaCost: 28
+  damage: 14
+  cooldown: 3.2
+  duration: 6.5
+  range: 26
+  speed: 22
+  radius: 5.2
+  integrity: 40
+  forceStrength: 14
+  primaryColor: {r: 0.5, g: 0.56, b: 0.815, a: 1}
+  visualPrefab: {fileID: 4670766670955102348, guid: 0c7b43c235d966441bbe1d4de9fcfb05, type: 3}
+  impactPrefab: {fileID: 5311400989097451488, guid: a97d193a9e092714eba2a0768d4ab9f7, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    launchClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 032b7d1da8c45234889cb3da761cefd2, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 89001e92ca492453599bb2bc49326e85, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 1.02
+    maxPitch: 1.18
+    loopFadeOutSeconds: 0.3

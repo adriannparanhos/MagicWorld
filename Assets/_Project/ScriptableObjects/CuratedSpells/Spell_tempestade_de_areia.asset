@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_tempestade_de_areia
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: tempestade_de_areia
+  displayName: Tempestade de Areia
+  voiceAliases:
+  - tempestade de areia
+  - tempestade de areia
+  elements: 0203y
+  archetype: 2
+  interactionTags: 139276
+  manaCost: 28
+  damage: 16
+  cooldown: 2.8
+  duration: 6.5
+  range: 26
+  speed: 22
+  radius: 5.2
+  integrity: 40
+  forceStrength: 14
+  primaryColor: {r: 0.53499997, g: 0.65999997, b: 0.48999998, a: 1}
+  visualPrefab: {fileID: 6578474074573611293, guid: 24eb74e1f57ae374bbad0d1809e99314, type: 3}
+  impactPrefab: {fileID: 2274577383835179680, guid: 8810fd5462cf63249b4e7ac5df8b4dbb, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 076c674d9627d49d7bc9428ecb754613, type: 3}
+    launchClip: {fileID: 8300000, guid: 4f1bcc47b2e29894a8f2c798e1e5e487, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: c2fc9c8c6d207714491a253ca4c89092, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: cdfae31f0b58546d3ac1015effc38f01, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.8
+    maxPitch: 0.94
+    loopFadeOutSeconds: 0.3

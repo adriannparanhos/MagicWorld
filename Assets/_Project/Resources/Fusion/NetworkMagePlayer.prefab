@@ -23,6 +23,7 @@ GameObject:
   - component: {fileID: 4013269213689427553}
   - component: {fileID: 2872228828444057516}
   - component: {fileID: 8718090277569029498}
+  - component: {fileID: 2109857410910371659}
   m_Layer: 0
   m_Name: NetworkMagePlayer
   m_TagString: Untagged
@@ -215,6 +216,8 @@ MonoBehaviour:
   _TeamIdValue: 0
   _IsDead:
     RawValue: 0
+  _ShieldHP: 0
+  _DamageReduction: 0
 --- !u!114 &1529478864981942001
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -283,9 +286,15 @@ MonoBehaviour:
     RawValue: 0
   _IsSwimmingNet:
     RawValue: 0
+  _IsStealthedNet:
+    RawValue: 0
   _IsGrimoireOpen:
     RawValue: 0
   _GrimoirePageFlipCount: 0
+  _PlayerName:
+    _length: 0
+    _data:
+      Data: 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000u
   _NetMageName:
     _length: 0
     _data:
@@ -341,3 +350,31 @@ MonoBehaviour:
     MinImpactfulCollisionAlignment: 0.3
     ImpactStartCorrectionTime: 0.1
     ImpactCorrectionTimeComplete: 0.3
+--- !u!114 &2109857410910371659
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7481295443879439896}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fa8c0138191dbc459afc195866e8c82, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Infrastructure.Audio.PlayerMovementAudioController
+  footstepClips:
+  - {fileID: 8300000, guid: dea7b7c781fbd734f8e08a992c502373, type: 3}
+  - {fileID: 8300000, guid: 81c712b147c344849b373b1439d647f0, type: 3}
+  - {fileID: 8300000, guid: 9bbaa9a6a80963945b3c190743cd3e99, type: 3}
+  - {fileID: 8300000, guid: a4b95f3a5c0018548adf7f7ef743a429, type: 3}
+  stepDistanceInterval: 2.15
+  footstepVolume: 0.42
+  footstepMinPitch: 0.9
+  footstepMaxPitch: 1.12
+  dashClip: {fileID: 8300000, guid: 5a8f06ea44e338245b703b1f84e79f69, type: 3}
+  dashVolume: 0.78
+  flightLoopClip: {fileID: 8300000, guid: a16c2dcda1795164da936a745cbb94b8, type: 3}
+  flightMaxVolume: 0.46
+  flightFadeSpeed: 4.5
+  flightBasePitch: 0.92
+  flightMaxPitch: 1.24

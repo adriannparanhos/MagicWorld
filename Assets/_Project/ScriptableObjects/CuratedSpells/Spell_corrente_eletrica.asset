@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_corrente_eletrica
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: corrente_eletrica
+  displayName: "Corrente El\xE9trica"
+  voiceAliases:
+  - "corrente el\xE9trica"
+  - corrente eletrica
+  elements: 0305y
+  archetype: 1
+  interactionTags: 69696
+  manaCost: 28
+  damage: 26
+  cooldown: 1.8
+  duration: 2.8
+  range: 34
+  speed: 22
+  radius: 3
+  integrity: 40
+  forceStrength: 14
+  primaryColor: {r: 0.775, g: 0.95, b: 0.565, a: 1}
+  visualPrefab: {fileID: 4516809652518228215, guid: fdfd3b9e6e7a8d54da40990a03c7ab29, type: 3}
+  impactPrefab: {fileID: 5311400989097451488, guid: a97d193a9e092714eba2a0768d4ab9f7, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    launchClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 032b7d1da8c45234889cb3da761cefd2, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 89001e92ca492453599bb2bc49326e85, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 1.02
+    maxPitch: 1.18
+    loopFadeOutSeconds: 0.3

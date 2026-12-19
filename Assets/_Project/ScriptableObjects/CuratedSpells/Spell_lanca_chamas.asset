@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_lanca_chamas
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: lanca_chamas
+  displayName: "Lan\xE7a-Chamas"
+  voiceAliases:
+  - "lan\xE7a-chamas"
+  - lanca chamas
+  - flamethrower
+  elements: 00y
+  archetype: 1
+  interactionTags: 1025
+  manaCost: 20
+  damage: 28
+  cooldown: 1.4
+  duration: 3.5
+  range: 36
+  speed: 0
+  radius: 3.2
+  integrity: 40
+  forceStrength: 4
+  primaryColor: {r: 1, g: 0.28, b: 0.08, a: 1}
+  visualPrefab: {fileID: 8224847380429247814, guid: f55f168c0485e1543a76773606e9052c, type: 3}
+  impactPrefab: {fileID: 8858862831371510105, guid: 74a901111956e924f976743c1c9cbdd2, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 674258a055e994b72bbb15a28eb79838, type: 3}
+    launchClip: {fileID: 8300000, guid: b81962f2f2b6fc141adcd3e7abb3abae, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: e23c4c7ff9d5cbf439c0e6117f681391, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 8a44b12d3e3f24b1a89dc7f0b66756f4, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3

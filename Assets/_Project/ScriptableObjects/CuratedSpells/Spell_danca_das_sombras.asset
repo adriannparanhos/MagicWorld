@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_danca_das_sombras
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: danca_das_sombras
+  displayName: "Dan\xE7a das Sombras"
+  voiceAliases:
+  - "dan\xE7a das sombras"
+  - danca das sombras
+  elements: 030506y
+  archetype: 5
+  interactionTags: 12296
+  manaCost: 36
+  damage: 42
+  cooldown: 3.8
+  duration: 1.5
+  range: 32
+  speed: 22
+  radius: 4.5
+  integrity: 40
+  forceStrength: 18
+  primaryColor: {r: 0.57666665, g: 0.66, b: 0.47, a: 1}
+  visualPrefab: {fileID: 387374410566513378, guid: 24b0f796f357b9f41b995580c2f481b4, type: 3}
+  impactPrefab: {fileID: 5311400989097451488, guid: a97d193a9e092714eba2a0768d4ab9f7, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    launchClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 032b7d1da8c45234889cb3da761cefd2, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 89001e92ca492453599bb2bc49326e85, type: 3}
+    volume: 0.92
+    loopVolume: 0.45
+    minPitch: 1.02
+    maxPitch: 1.18
+    loopFadeOutSeconds: 0.3

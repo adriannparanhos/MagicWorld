@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_impulso_aereo
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: furia_dos_ventos
+  displayName: "F\xFAria dos Ventos"
+  voiceAliases:
+  - furia dos ventos
+  - "f\xFAria dos ventos"
+  - domo de cortes
+  - wind fury
+  elements: 03y
+  archetype: 2
+  interactionTags: 131144
+  manaCost: 24
+  damage: 32
+  cooldown: 2.6
+  duration: 5.5
+  range: 34
+  speed: 0
+  radius: 6.2
+  integrity: 40
+  forceStrength: 20
+  primaryColor: {r: 0.42, g: 0.98, b: 0.78, a: 1}
+  visualPrefab: {fileID: 8105888652025019733, guid: 1c8c4b2819b4fef4d999524670b8854d, type: 3}
+  impactPrefab: {fileID: 5311400989097451488, guid: a97d193a9e092714eba2a0768d4ab9f7, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    launchClip: {fileID: 8300000, guid: 2b26cbea232414fcfab41a84fc7a1c55, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 032b7d1da8c45234889cb3da761cefd2, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 89001e92ca492453599bb2bc49326e85, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 1.02
+    maxPitch: 1.18
+    loopFadeOutSeconds: 0.3

@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_tufao_escaldante
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: tufao_escaldante
+  displayName: "Tuf\xE3o Escaldante"
+  voiceAliases:
+  - "tuf\xE3o escaldante"
+  - tufao escaldante
+  elements: 000103y
+  archetype: 2
+  interactionTags: 134171
+  manaCost: 36
+  damage: 42
+  cooldown: 3.8
+  duration: 6
+  range: 32
+  speed: 22
+  radius: 6.2
+  integrity: 40
+  forceStrength: 18
+  primaryColor: {r: 0.56666666, g: 0.6066666, b: 0.62, a: 1}
+  visualPrefab: {fileID: 5943056709238549390, guid: b199ce68c2e36504bb59d7a16712a86d, type: 3}
+  impactPrefab: {fileID: 8858862831371510105, guid: 74a901111956e924f976743c1c9cbdd2, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 674258a055e994b72bbb15a28eb79838, type: 3}
+    launchClip: {fileID: 8300000, guid: b81962f2f2b6fc141adcd3e7abb3abae, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: e23c4c7ff9d5cbf439c0e6117f681391, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 8a44b12d3e3f24b1a89dc7f0b66756f4, type: 3}
+    volume: 0.92
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3

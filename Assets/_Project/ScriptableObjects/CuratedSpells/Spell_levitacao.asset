@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_levitacao
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: levitacao
+  displayName: "Levita\xE7\xE3o"
+  voiceAliases:
+  - "levita\xE7\xE3o"
+  - levitacao
+  elements: 04y
+  archetype: 2
+  interactionTags: 131072
+  manaCost: 20
+  damage: 0
+  cooldown: 2.5
+  duration: 5
+  range: 20
+  speed: 0
+  radius: 5
+  integrity: 40
+  forceStrength: 8
+  primaryColor: {r: 0.45, g: 0.16, b: 0.85, a: 1}
+  visualPrefab: {fileID: 3995144179260024710, guid: e1f539ff1848b3042a9405fb55d591d5, type: 3}
+  impactPrefab: {fileID: 7516956356774739893, guid: 458670d2f5534c2409af131b6c74daff, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+    launchClip: {fileID: 8300000, guid: 60c87d3a733e3a641b40408d06a25ab4, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 713d1147a893f00478701776b63f8b3d, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 60c87d3a733e3a641b40408d06a25ab4, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.8
+    maxPitch: 0.94
+    loopFadeOutSeconds: 0.3

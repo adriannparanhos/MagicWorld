@@ -16,12 +16,10 @@ namespace MagicWorld.Player
     /// </summary>
     public sealed class MageCameraController : MonoBehaviour
     {
-        [Header("Perspective Toggle")]
-        [SerializeField] private bool isThirdPerson = false;
-        [SerializeField] private Vector3 firstPersonLocalPos = new Vector3(0f, 1.58f, 0f);
+        [Header("Third-Person Camera")]
+        [SerializeField] private bool isThirdPerson = true;
         // Enquadramento Over-the-Shoulder estilo Unreal Engine 4: descentraliza o mago para a esquerda deixando o crosshair central 100% livre
         [SerializeField] private Vector3 shoulderOffset = new Vector3(1.05f, 1.80f, 0f);
-        [SerializeField] private float transitionSmoothSpeed = 14f;
 
         [Header("Third-Person Zoom")]
         [SerializeField] private float minZoomDistance = 2.0f;
@@ -42,13 +40,12 @@ namespace MagicWorld.Player
         private float _targetZoomDistance;
         private float _currentZoomDistance;
         private float _lastResolvedDistance;
-        private float _blendWeight; // 0 = 1ª pessoa, 1 = 3ª pessoa
         private bool _isClippedByGeometry;
         private bool _poseInitialized;
 
         public event Action<bool> OnPerspectiveChanged;
 
-        public bool IsThirdPerson => isThirdPerson;
+        public bool IsThirdPerson => true;
         public float MinZoomDistance => minZoomDistance;
         public float MaxZoomDistance => maxZoomDistance;
         public float TargetZoomDistance => _targetZoomDistance;
@@ -62,10 +59,10 @@ namespace MagicWorld.Player
             _playerRoot = playerRoot != null ? playerRoot : transform;
             _camera = playerCamera;
             _isLocalOwner = isLocalOwner;
+            isThirdPerson = true;
             _targetZoomDistance = Mathf.Clamp(defaultZoomDistance, minZoomDistance, maxZoomDistance);
             _currentZoomDistance = _targetZoomDistance;
-            _lastResolvedDistance = isThirdPerson ? _currentZoomDistance : 0f;
-            _blendWeight = isThirdPerson ? 1f : 0f;
+            _lastResolvedDistance = _currentZoomDistance;
             _poseInitialized = false;
         }
 
@@ -81,38 +78,29 @@ namespace MagicWorld.Player
             if (!_isLocalOwner) return;
             if (IsTypingInTextField()) return;
 
-            Keyboard kb = Keyboard.current;
-            if (kb != null && kb.cKey.wasPressedThisFrame)
+            Mouse mouse = Mouse.current;
+            if (mouse != null)
             {
-                ToggleCameraMode();
-            }
-
-            if (isThirdPerson)
-            {
-                Mouse mouse = Mouse.current;
-                if (mouse != null)
+                float rawScroll = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(rawScroll) > 0.01f)
                 {
-                    float rawScroll = mouse.scroll.ReadValue().y;
-                    if (Mathf.Abs(rawScroll) > 0.01f)
-                    {
-                        // No Input System do Windows cada notch costuma ser ±120; normaliza de forma segura
-                        float notches = Mathf.Abs(rawScroll) >= 20f ? (rawScroll / 120f) : rawScroll;
-                        AdjustZoom(notches);
-                    }
+                    // No Input System do Windows cada notch costuma ser ±120; normaliza de forma segura
+                    float notches = Mathf.Abs(rawScroll) >= 20f ? (rawScroll / 120f) : rawScroll;
+                    AdjustZoom(notches);
                 }
             }
         }
 
         public void ToggleCameraMode()
         {
-            SetThirdPerson(!isThirdPerson);
+            // Todo o jogo é exclusivamente em 3ª pessoa
+            SetThirdPerson(true);
         }
 
         public void SetThirdPerson(bool thirdPerson)
         {
-            if (isThirdPerson == thirdPerson) return;
-            isThirdPerson = thirdPerson;
-            OnPerspectiveChanged?.Invoke(isThirdPerson);
+            isThirdPerson = true;
+            OnPerspectiveChanged?.Invoke(true);
         }
 
         /// <summary>
@@ -138,37 +126,29 @@ namespace MagicWorld.Player
         {
             if (!_isLocalOwner || _camera == null || _playerRoot == null) return;
 
-            float clampedPitch = isThirdPerson
-                ? Mathf.Clamp(pitch, -65f, 72f)
-                : Mathf.Clamp(pitch, -85f, 85f);
-
+            float clampedPitch = Mathf.Clamp(pitch, -65f, 72f);
             Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
             Quaternion camRot = Quaternion.Euler(clampedPitch, yaw, 0f);
 
-            float targetBlend = isThirdPerson ? 1f : 0f;
             if (instant || !_poseInitialized)
             {
-                _blendWeight = targetBlend;
                 _currentZoomDistance = _targetZoomDistance;
                 _poseInitialized = true;
             }
             else
             {
-                _blendWeight = Mathf.Lerp(_blendWeight, targetBlend, Mathf.Clamp01(dt * transitionSmoothSpeed));
                 _currentZoomDistance = Mathf.Lerp(_currentZoomDistance, _targetZoomDistance, Mathf.Clamp01(dt * zoomSmoothSpeed));
             }
 
-            Vector3 fpWorldPos = _playerRoot.position + yawRot * firstPersonLocalPos;
             Vector3 tpPivot = _playerRoot.position + yawRot * shoulderOffset;
             Vector3 camBackDir = -(camRot * Vector3.forward);
 
             float desiredDist = _currentZoomDistance;
             float resolvedDist = ResolveCollisionDistance(tpPivot, camBackDir, desiredDist, out bool clipped);
-            _isClippedByGeometry = isThirdPerson && clipped;
-            _lastResolvedDistance = isThirdPerson ? resolvedDist : 0f;
+            _isClippedByGeometry = clipped;
+            _lastResolvedDistance = resolvedDist;
 
-            Vector3 tpWorldPos = tpPivot + camBackDir * resolvedDist;
-            Vector3 targetWorldPos = Vector3.Lerp(fpWorldPos, tpWorldPos, _blendWeight) + camRot * shakeLocalOffset;
+            Vector3 targetWorldPos = tpPivot + camBackDir * resolvedDist + camRot * shakeLocalOffset;
 
             if (instant)
                 _camera.transform.position = targetWorldPos;

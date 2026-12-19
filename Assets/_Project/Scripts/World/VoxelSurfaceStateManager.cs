@@ -3,6 +3,7 @@ using Fusion;
 using MagicWorld.Combat;
 using MagicWorld.Core;
 using MagicWorld.Magic.Core;
+using MagicWorld.Magic.Curated.Application;
 using MagicWorld.Magic.Execution;
 using MagicWorld.Magic.Visuals;
 using MagicWorld.Networking;
@@ -82,7 +83,7 @@ namespace MagicWorld.World
     /// - Sincroniza via VoxelNetworkManager em GameMode.Shared (com fallback offline).
     /// - Implementa toda a tabela de reações: Glacies, Ignis, Aqua, Ventus, Fulgur (BFS até 25 células) e Lux (reflexão).
     /// </summary>
-    public sealed class VoxelSurfaceStateManager : MonoBehaviour
+    public sealed class VoxelSurfaceStateManager : MonoBehaviour, ISurfaceReactionReceiver
     {
         public static VoxelSurfaceStateManager Instance { get; private set; }
 
@@ -911,6 +912,69 @@ namespace MagicWorld.World
             }
 
             data.SolidPlatform = plat;
+        }
+
+        // ==================== ISurfaceReactionReceiver (NOVO SISTEMA CURADO) ====================
+
+        public void ApplySurfaceStateArea(Vector3 center, float radius, SurfaceState state, float durationSeconds, PlayerRef owner)
+        {
+            float bs = GetBlockSize();
+            int cellRad = Mathf.Clamp(Mathf.CeilToInt(radius / bs), 1, 5);
+            for (int dx = -cellRad; dx <= cellRad; dx++)
+            {
+                for (int dz = -cellRad; dz <= cellRad; dz++)
+                {
+                    if (dx * dx + dz * dz > cellRad * cellRad) continue;
+                    Vector3 probe = new Vector3(center.x + dx * bs, center.y, center.z + dz * bs);
+                    if (TryFindGroundSurface(probe, out Vector3 surfPt, out Vector3 surfNorm, maxDropDistance: 24f))
+                    {
+                        Vector3Int cell = WorldToCell(surfPt - Vector3.up * 0.08f);
+                        SetCellStateInternal(cell, state, durationSeconds, owner, createSolidPlatform: false, isTreeOrWood: false, surfPt, surfNorm);
+                    }
+                    else
+                    {
+                        Vector3Int cell = WorldToCell(probe);
+                        SetCellStateInternal(cell, state, durationSeconds, owner, createSolidPlatform: false, isTreeOrWood: false, probe, Vector3.up);
+                    }
+                }
+            }
+        }
+
+        public bool TryExtinguishBurningArea(Vector3 center, float radius, out Vector3 extinguishedPos)
+        {
+            extinguishedPos = center;
+            bool any = false;
+            float rSqr = (radius + 1.0f) * (radius + 1.0f);
+            List<Vector3Int> toClear = null;
+
+            foreach (KeyValuePair<Vector3Int, SurfaceCellData> kvp in _cells)
+            {
+                if (kvp.Value.State != SurfaceState.Burning && kvp.Value.State != SurfaceState.Molten) continue;
+                Vector3 wp = CellToWorldCenter(kvp.Key);
+                Vector2 flat = new Vector2(wp.x - center.x, wp.z - center.z);
+                if (flat.sqrMagnitude <= rSqr)
+                {
+                    if (toClear == null) toClear = new List<Vector3Int>();
+                    toClear.Add(kvp.Key);
+                    extinguishedPos = wp;
+                    any = true;
+                }
+            }
+
+            if (toClear != null)
+            {
+                for (int i = 0; i < toClear.Count; i++)
+                {
+                    if (_cells.TryGetValue(toClear[i], out SurfaceCellData data))
+                    {
+                        if (data.VisualOverlay != null) Destroy(data.VisualOverlay);
+                        if (data.SolidPlatform != null) Destroy(data.SolidPlatform);
+                        _cells.Remove(toClear[i]);
+                    }
+                }
+            }
+
+            return any;
         }
 
         private static Color GetStateColor(SurfaceState state)

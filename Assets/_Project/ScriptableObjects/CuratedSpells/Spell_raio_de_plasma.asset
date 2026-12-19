@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_raio_de_plasma
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: raio_de_plasma
+  displayName: Raio de Plasma
+  voiceAliases:
+  - raio de plasma
+  - raio de plasma
+  elements: 0005y
+  archetype: 1
+  interactionTags: 65601
+  manaCost: 28
+  damage: 36
+  cooldown: 2.4
+  duration: 2.8
+  range: 34
+  speed: 22
+  radius: 3
+  integrity: 40
+  forceStrength: 14
+  primaryColor: {r: 1, g: 0.61, b: 0.215, a: 1}
+  visualPrefab: {fileID: 1933512602501193177, guid: 3654863dd36648241b9f986eb60e23a0, type: 3}
+  impactPrefab: {fileID: 8858862831371510105, guid: 74a901111956e924f976743c1c9cbdd2, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 674258a055e994b72bbb15a28eb79838, type: 3}
+    launchClip: {fileID: 8300000, guid: b81962f2f2b6fc141adcd3e7abb3abae, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: e23c4c7ff9d5cbf439c0e6117f681391, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 8a44b12d3e3f24b1a89dc7f0b66756f4, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3

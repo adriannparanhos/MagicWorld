@@ -36,8 +36,8 @@ namespace MagicWorld.Profile
                 profile,
                 robeColor: new Color(0.18f, 0.36f, 0.78f),
                 accentColor: new Color(0.95f, 0.78f, 0.22f),
-                hideHeadForFirstPerson: true,
-                includeStaffInHand: false,
+                hideHeadForFirstPerson: false,
+                includeStaffInHand: true,
                 rootOffsetY: -0.9f);
 
             // 2. Atualiza o cajado em 1ª pessoa conforme staffIndex escolhido (0..4) e reconecta SpellSpawnPoint

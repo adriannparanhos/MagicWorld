@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_chuva_de_agulhas_negras
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: chuva_de_agulhas_negras
+  displayName: Chuva de Agulhas Negras
+  voiceAliases:
+  - chuva de agulhas negras
+  - chuva de agulhas negras
+  elements: 010306y
+  archetype: 2
+  interactionTags: 133130
+  manaCost: 36
+  damage: 42
+  cooldown: 3.8
+  duration: 6
+  range: 32
+  speed: 22
+  radius: 4.5
+  integrity: 40
+  forceStrength: 18
+  primaryColor: {r: 0.29333335, g: 0.54, b: 0.68666667, a: 1}
+  visualPrefab: {fileID: 2202438655445207696, guid: 457aaafab606b1d4ebd241e56a8425a0, type: 3}
+  impactPrefab: {fileID: 7083284170767864758, guid: 5298a9d174311f24993559d24f0b462a, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: cbabab23c893648bda632823ccbe5d31, type: 3}
+    launchClip: {fileID: 8300000, guid: cbabab23c893648bda632823ccbe5d31, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 84f6b254293cc104aa7a89f681a1a9f0, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 670023a95d5524aa79ad7583b1534d22, type: 3}
+    volume: 0.92
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3

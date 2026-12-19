@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_buraco_branco
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: buraco_branco
+  displayName: Buraco Branco
+  voiceAliases:
+  - buraco branco
+  - buraco branco
+  - white hole
+  elements: 0405y
+  archetype: 4
+  interactionTags: 131104
+  manaCost: 28
+  damage: 20
+  cooldown: 4.5
+  duration: 6.5
+  range: 24
+  speed: 0
+  radius: 11
+  integrity: 40
+  forceStrength: 20
+  primaryColor: {r: 0.725, g: 0.55, b: 0.6, a: 1}
+  visualPrefab: {fileID: 5755884516904508122, guid: b0d80aacaabcb264f9d2d7ec75048c40, type: 3}
+  impactPrefab: {fileID: 7516956356774739893, guid: 458670d2f5534c2409af131b6c74daff, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+    launchClip: {fileID: 8300000, guid: 60c87d3a733e3a641b40408d06a25ab4, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 713d1147a893f00478701776b63f8b3d, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 60c87d3a733e3a641b40408d06a25ab4, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.8
+    maxPitch: 0.94
+    loopFadeOutSeconds: 0.3

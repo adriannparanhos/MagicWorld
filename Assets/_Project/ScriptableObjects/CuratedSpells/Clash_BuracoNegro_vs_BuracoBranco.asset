@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 60f298f69d27fff4996f0db1064a5fa3, type: 3}
+  m_Name: Clash_BuracoNegro_vs_BuracoBranco
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellClashRecipe
+  spellA: {fileID: 11400000, guid: 1251a4bc700d39d4fbbe657226772642, type: 2}
+  spellB: {fileID: 11400000, guid: b2124c91dcb4c71448b562b04c706bd7, type: 2}
+  spellIdA: buraco_negro
+  spellIdB: buraco_branco
+  outcome: 1
+  shockwaveRadius: 15
+  shockwaveForce: 24
+  shockwaveDamage: 30
+  clashColor: {r: 0.85, g: 0.72, b: 1, a: 1}
+  clashVfxPrefab: {fileID: 9007379277561537412, guid: 30a8be4d8b0b5d34ab7ecd7d4fa19a68, type: 3}

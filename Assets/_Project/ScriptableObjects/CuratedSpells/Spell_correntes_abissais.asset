@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_correntes_abissais
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: correntes_abissais
+  displayName: Correntes Abissais
+  voiceAliases:
+  - correntes abissais
+  - correntes abissais
+  elements: 06y
+  archetype: 2
+  interactionTags: 131072
+  manaCost: 20
+  damage: 18
+  cooldown: 2.2
+  duration: 4.5
+  range: 22
+  speed: 0
+  radius: 5.2
+  integrity: 40
+  forceStrength: 10
+  primaryColor: {r: 0.18, g: 0.08, b: 0.28, a: 1}
+  visualPrefab: {fileID: 4692683978893926584, guid: 17a8f69f732087d498cbac62ef8075cd, type: 3}
+  impactPrefab: {fileID: 1462906486957415387, guid: 99a1851ebaf36084ca81587baf45abf7, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+    launchClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 8987f6bc80c773c44a1d17adc1292e6b, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 5dc0d27bde15c4bb7bafcde9f394bc12, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3

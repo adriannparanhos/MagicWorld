@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af5a3b20da2d83498fee270de367686, type: 3}
+  m_Name: Spell_passo_sombrio
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Curated.Infrastructure.SpellData
+  spellId: lancas_da_noite
+  displayName: "Lan\xE7as da Noite"
+  voiceAliases:
+  - lancas da noite
+  - "lan\xE7as da noite"
+  - lancas sombrias
+  - night spears
+  elements: 06y
+  archetype: 0
+  interactionTags: 66048
+  manaCost: 20
+  damage: 38
+  cooldown: 1.8
+  duration: 3.5
+  range: 42
+  speed: 46
+  radius: 1.6
+  integrity: 40
+  forceStrength: 22
+  primaryColor: {r: 0.55, g: 0.14, b: 0.92, a: 1}
+  visualPrefab: {fileID: 8837746343563284391, guid: fb560f767a67efd42b36442151ba26af, type: 3}
+  impactPrefab: {fileID: 1462906486957415387, guid: 99a1851ebaf36084ca81587baf45abf7, type: 3}
+  audioProfile:
+    castClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+    launchClip: {fileID: 8300000, guid: 113a0f1929ad74dcba20169a2eaa5e57, type: 3}
+    loopEffectClip: {fileID: 8300000, guid: 8987f6bc80c773c44a1d17adc1292e6b, type: 3}
+    hitImpactClip: {fileID: 8300000, guid: 5dc0d27bde15c4bb7bafcde9f394bc12, type: 3}
+    volume: 0.82
+    loopVolume: 0.45
+    minPitch: 0.92
+    maxPitch: 1.08
+    loopFadeOutSeconds: 0.3
