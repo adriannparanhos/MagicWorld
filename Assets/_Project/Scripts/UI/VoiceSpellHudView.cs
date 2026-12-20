@@ -72,6 +72,17 @@ namespace MagicWorld.UI
                 _toastTimer -= Time.deltaTime;
                 if (_toastTimer <= 0f && spellToastText != null) spellToastText.text = string.Empty;
             }
+
+            // Oculta a barra inferior padrão enquanto o Grimório está aberto para evitar qualquer sobreposição de texto
+            if (micStatusText != null)
+            {
+                bool grimoireOpen = MagicWorld.Magic.UI.GrimoirePageController.Instance != null &&
+                                    MagicWorld.Magic.UI.GrimoirePageController.Instance.IsOpen;
+                if (micStatusText.enabled == grimoireOpen)
+                {
+                    micStatusText.enabled = !grimoireOpen;
+                }
+            }
         }
 
         private void HandleDialectDraftUpdated(MagicWorld.Magic.Core.SpellBlueprint draft)

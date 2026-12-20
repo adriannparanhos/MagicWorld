@@ -567,6 +567,16 @@ namespace MagicWorld.Networking
                 _health.NotifyDamagedVisual(ctx);
             }
 
+            // Flash visual de dano no modelo (0.1s branco/vermelho via MaterialPropertyBlock) + Micro Camera Shake se for o jogador local
+            if (_magePlayer != null)
+            {
+                _magePlayer.TriggerDamageFlash(0.10f);
+                if (_magePlayer == NetworkMagePlayer.LocalPlayer)
+                {
+                    _magePlayer.TriggerCameraMicroShake(Mathf.Clamp(amount / 45f, 0.08f, 0.30f), 0.16f);
+                }
+            }
+
             // Confirmação de acerto (Hitmarker) para o atacante local quando o Host confirmar o dano!
             if (!string.IsNullOrEmpty(attackerId) && NetworkMagePlayer.LocalPlayer != null)
             {

@@ -36,9 +36,35 @@ namespace MagicWorld.Magic.Voice
     {
         public static VoiceSpellController Instance { get; private set; }
 
-        public const float NamingWindowSeconds = 5.0f;
+        public static VoiceSpellController EnsureInstance()
+        {
+            if (Instance != null) return Instance;
+            Instance = FindAnyObjectByType<VoiceSpellController>();
+            if (Instance != null) return Instance;
+            GameObject go = new GameObject("VoiceSpellController");
+            Instance = go.AddComponent<VoiceSpellController>();
+            return Instance;
+        }
+
+        public const float NamingWindowSeconds = 10.0f;
         public const float RmbGraceWindowSeconds = 0.8f;
         public const float WatchdogRestartCooldownSeconds = 1.0f;
+
+        private enum VoiceCueType { MicOpen, SpellRecognized, NotRecognized }
+
+        private ISpeechToTextProvider _voskProvider;
+        private AudioClip _micClip;
+        private string _micDeviceName;
+        private int _lastMicSamplePos;
+        private float _micPollTimer;
+        private float[] _micFloatBuf;
+        private string _liveVoskTranscript = string.Empty;
+
+        // Áudio procedural de feedback (Mic aberto / Magia reconhecida / Não reconhecido)
+        private AudioSource _cueAudioSource;
+        private static AudioClip _micOpenCueClip;
+        private static AudioClip _spellRecognizedCueClip;
+        private static AudioClip _notRecognizedCueClip;
 
         private readonly ArcaneVoiceParser _dialectParser = new ArcaneVoiceParser();
         private readonly List<string> _recognizedWordsThisHold = new List<string>();
@@ -70,11 +96,16 @@ namespace MagicWorld.Magic.Voice
         private int _lastNamingSecs = -1;
 
         // UI Overlay leve (ScreenSpaceOverlay)
+        private GameObject _voiceStatusBarRoot;
         private TMP_Text _micStatusText;
         private TMP_Text _toastText;
         private TMP_Text _debugPanelText;
         private GameObject _namingBanner;
         private TMP_Text _namingBannerText;
+        private Image _namingProgressFill;
+        private GameObject _crosshairMicRoot;
+        private Image _crosshairMicDot;
+        private TMP_Text _crosshairMicText;
         private GameObject _namingModalPanel;
         private TMP_InputField _namingInputField;
 
@@ -129,10 +160,182 @@ namespace MagicWorld.Magic.Voice
             _ = SpellDictionary.Shared;
             SpellDictionary.OnDictionaryChanged += HandleDictionaryChanged;
 
+            InitializeVoskProvider();
             SubscribeSpeechWatchdog();
             RefreshDetectedMicrophones();
             BuildHudOverlay();
             ReloadKeywordRecognizer();
+        }
+
+        private void InitializeVoskProvider()
+        {
+            _voskProvider = new VoskSpeechProvider();
+            string modelPath = System.IO.Path.Combine(Application.streamingAssetsPath, VoskSpeechProvider.DefaultModelRelativePath);
+            _voskProvider.InitializeAsync(modelPath, SpellDictionary.Shared.BuildVoskGrammarJson());
+        }
+
+        private void StartMicrophoneCaptureIfNeeded()
+        {
+            if (_micClip != null && Microphone.IsRecording(_micDeviceName)) return;
+            if (Microphone.devices == null || Microphone.devices.Length == 0) return;
+            _micDeviceName = null;
+            _micClip = Microphone.Start(_micDeviceName, true, 10, VoskSpeechProvider.SampleRate);
+            _lastMicSamplePos = 0;
+        }
+
+        private void StopMicrophoneCapture()
+        {
+            if (_micClip != null)
+            {
+                if (Microphone.IsRecording(_micDeviceName)) Microphone.End(_micDeviceName);
+                _micClip = null;
+            }
+        }
+
+        private void PumpVoskMicrophoneAndTranscripts()
+        {
+            if (_voskProvider == null || !_voskProvider.IsReady) return;
+
+            // 1. Captura de microfone em blocos curtos (~0.06s) -> PCM 16-bit -> fila thread-safe do Vosk
+            if (_isHoldingRmb && _voskProvider.IsListening)
+            {
+                StartMicrophoneCaptureIfNeeded();
+                _micPollTimer += Time.unscaledDeltaTime;
+                if (_micClip != null && _micPollTimer >= 0.06f)
+                {
+                    _micPollTimer = 0f;
+                    int currentPos = Microphone.GetPosition(_micDeviceName);
+                    if (currentPos >= 0 && currentPos != _lastMicSamplePos)
+                    {
+                        int totalSamples = _micClip.samples;
+                        int sampleCount = currentPos > _lastMicSamplePos
+                            ? (currentPos - _lastMicSamplePos)
+                            : (totalSamples - _lastMicSamplePos + currentPos);
+
+                        if (sampleCount > 0 && sampleCount <= totalSamples)
+                        {
+                            if (_micFloatBuf == null || _micFloatBuf.Length < sampleCount)
+                                _micFloatBuf = new float[sampleCount];
+
+                            int firstChunk = Mathf.Min(sampleCount, totalSamples - _lastMicSamplePos);
+                            _micClip.GetData(_micFloatBuf, _lastMicSamplePos);
+                            short[] pcm = new short[sampleCount];
+                            for (int i = 0; i < firstChunk; i++)
+                                pcm[i] = (short)Mathf.Clamp(_micFloatBuf[i] * 32767f, short.MinValue, short.MaxValue);
+
+                            if (firstChunk < sampleCount)
+                            {
+                                int remain = sampleCount - firstChunk;
+                                float[] wrapBuf = new float[remain];
+                                _micClip.GetData(wrapBuf, 0);
+                                for (int i = 0; i < remain; i++)
+                                    pcm[firstChunk + i] = (short)Mathf.Clamp(wrapBuf[i] * 32767f, short.MinValue, short.MaxValue);
+                            }
+
+                            _lastMicSamplePos = currentPos;
+                            _voskProvider.PushAudioSamples(pcm);
+                        }
+                    }
+                }
+            }
+
+            // 2. Consome transcrições (PartialResult instantâneo + FinalResult com Levenshtein) na Main Thread
+            while (_voskProvider.TryDequeueTranscript(out SpeechTranscriptResult tr))
+            {
+                string norm = SpellDictionary.NormalizeKey(tr.Text);
+                if (!string.IsNullOrEmpty(norm))
+                {
+                    _liveVoskTranscript = norm;
+                    _lastHeardText = norm;
+                }
+
+                if (_castCompletedDuringHold) continue;
+
+                // Disparo instantâneo via PartialResult (match exato, sem esperar silêncio!)
+                if (!tr.IsFinal)
+                {
+                    if (SpellDictionary.Shared.TryFindSpellFuzzy(norm, out string matchedName, out SpellBlueprint bp, allowFuzzy: false))
+                    {
+                        ExecuteVoskMatchedSpell(matchedName, bp);
+                    }
+                }
+                else
+                {
+                    // FinalResult: aceita match exato OU fuzzy por Distância de Levenshtein (>= 75% ou dist <= 2)
+                    if (SpellDictionary.Shared.TryFindSpellFuzzy(norm, out string matchedName, out SpellBlueprint bp, allowFuzzy: true))
+                    {
+                        ExecuteVoskMatchedSpell(matchedName, bp);
+                    }
+                    else if (!string.IsNullOrEmpty(norm))
+                    {
+                        PlayVoiceCue(VoiceCueType.NotRecognized);
+                        ShowToast($"Não reconhecido: \"{norm}\"", new Color(1f, 0.45f, 0.45f), 1.6f);
+                    }
+                }
+            }
+        }
+
+        private void ExecuteVoskMatchedSpell(string matchedName, SpellBlueprint bp)
+        {
+            _castCompletedDuringHold = true;
+            _voskProvider?.StopListening();
+            PlayVoiceCue(VoiceCueType.SpellRecognized);
+            ShowToast($"Voz: {matchedName.ToUpperInvariant()}!", new Color(0.28f, 0.96f, 0.68f), 1.8f);
+            CastBlueprintThroughNetwork(bp, out _);
+        }
+
+        private void PlayVoiceCue(VoiceCueType cue)
+        {
+            if (_cueAudioSource == null)
+            {
+                _cueAudioSource = gameObject.AddComponent<AudioSource>();
+                _cueAudioSource.spatialBlend = 0f;
+                _cueAudioSource.playOnAwake = false;
+            }
+            AudioClip clip = GetVoiceCueClip(cue);
+            if (clip != null) _cueAudioSource.PlayOneShot(clip, 0.72f);
+        }
+
+        private static AudioClip GetVoiceCueClip(VoiceCueType cue)
+        {
+            if (cue == VoiceCueType.MicOpen && _micOpenCueClip != null) return _micOpenCueClip;
+            if (cue == VoiceCueType.SpellRecognized && _spellRecognizedCueClip != null) return _spellRecognizedCueClip;
+            if (cue == VoiceCueType.NotRecognized && _notRecognizedCueClip != null) return _notRecognizedCueClip;
+
+            const int sr = 44100;
+            float dur = cue == VoiceCueType.SpellRecognized ? 0.16f : (cue == VoiceCueType.NotRecognized ? 0.14f : 0.07f);
+            int len = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)sr;
+                float u = t / dur;
+                float env = Mathf.Sin(u * Mathf.PI) * Mathf.Exp(-u * 2.2f);
+                if (cue == VoiceCueType.MicOpen)
+                {
+                    float f = Mathf.Lerp(820f, 1180f, u);
+                    data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * 0.45f * env;
+                }
+                else if (cue == VoiceCueType.SpellRecognized)
+                {
+                    float s1 = Mathf.Sin(2f * Mathf.PI * 880f * t) * 0.42f;
+                    float s2 = Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.35f;
+                    float s3 = Mathf.Sin(2f * Mathf.PI * 1760f * t) * 0.23f;
+                    data[i] = (s1 + s2 + s3) * env;
+                }
+                else
+                {
+                    float f = Mathf.Lerp(210f, 125f, u);
+                    data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * 0.55f * env;
+                }
+            }
+
+            AudioClip clip = AudioClip.Create($"VoiceCue_{cue}", len, 1, sr, false);
+            clip.SetData(data, 0);
+            if (cue == VoiceCueType.MicOpen) _micOpenCueClip = clip;
+            else if (cue == VoiceCueType.SpellRecognized) _spellRecognizedCueClip = clip;
+            else _notRecognizedCueClip = clip;
+            return clip;
         }
 
         private void RefreshDetectedMicrophones()
@@ -162,6 +365,8 @@ namespace MagicWorld.Magic.Voice
         {
             UnsubscribeSpeechWatchdog();
             StopAndDisposeKeywordRecognizer();
+            StopMicrophoneCapture();
+            _voskProvider?.Dispose();
         }
 
         private void OnEnable()
@@ -213,6 +418,7 @@ namespace MagicWorld.Magic.Voice
         private void HandleDictionaryChanged()
         {
             ReloadKeywordRecognizer();
+            _voskProvider?.UpdateGrammar(SpellDictionary.Shared.BuildVoskGrammarJson());
         }
 
         private void Update()
@@ -222,6 +428,7 @@ namespace MagicWorld.Magic.Voice
             UpdateToastTimer();
             UpdateNamingFlow();
             UpdateRmbPushToTalk();
+            PumpVoskMicrophoneAndTranscripts();
             RefreshHudDisplay();
         }
 
@@ -302,9 +509,22 @@ namespace MagicWorld.Magic.Voice
                     EventSystem.current.SetSelectedGameObject(_namingInputField.gameObject);
                 _namingInputField.ActivateInputField();
                 _namingInputField.Select();
+                StartCoroutine(FocusNamingInputNextFrame());
             }
 
             RefreshHudDisplay();
+        }
+
+        private System.Collections.IEnumerator FocusNamingInputNextFrame()
+        {
+            yield return null;
+            if (_namingState == VoiceNamingState.TypingName && _namingInputField != null)
+            {
+                if (EventSystem.current != null)
+                    EventSystem.current.SetSelectedGameObject(_namingInputField.gameObject);
+                _namingInputField.ActivateInputField();
+                _namingInputField.Select();
+            }
         }
 
         public bool SubmitNamingInput(string typedName = null)
@@ -429,8 +649,14 @@ namespace MagicWorld.Magic.Voice
             _lastRmbHeldTime = Time.time;
             _castCompletedDuringHold = false;
             _recognizedWordsThisHold.Clear();
+            _liveVoskTranscript = string.Empty;
             _dialectParser.ResetDraft();
             _lastDecisionReason = "Escutando RMB...";
+            PlayVoiceCue(VoiceCueType.MicOpen);
+            if (_voskProvider != null && _voskProvider.IsReady)
+            {
+                _voskProvider.StartListening();
+            }
             EnsureKeywordRecognizerRunning();
         }
 
@@ -439,6 +665,11 @@ namespace MagicWorld.Magic.Voice
             if (!_isHoldingRmb) return;
             _isHoldingRmb = false;
             _lastRmbHeldTime = Time.time;
+
+            if (_voskProvider != null && _voskProvider.IsReady)
+            {
+                _voskProvider.StopListening();
+            }
 
             if (!_castCompletedDuringHold && _dialectParser.HasRecognizedWords)
             {
@@ -820,6 +1051,7 @@ namespace MagicWorld.Magic.Voice
             GameObject bar = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "VoiceStatusBar",
                 new Vector2(0.24f, 0.018f), new Vector2(0.76f, 0.064f),
                 new Color(0.043f, 0.063f, 0.125f, 0.85f), MenuUIHelpers.CyanBorder, cornerOrnaments: false);
+            _voiceStatusBarRoot = bar;
             Image barImg = bar.GetComponent<Image>();
             if (barImg != null) barImg.raycastTarget = false;
 
@@ -833,21 +1065,76 @@ namespace MagicWorld.Magic.Voice
             mRt.offsetMax = new Vector2(-12f, -2f);
             _micStatusText.raycastTarget = false;
 
-            // Banner discreto da janela de 5 segundos ("Pressione [N] para nomear esta magia... (5s)")
+            // Banner discreto da janela de 10 segundos ("[N] Nomear última magia (9.4s)" + barra encolhendo)
             _namingBanner = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "VoiceNamingBanner",
-                new Vector2(0.27f, 0.165f), new Vector2(0.73f, 0.228f),
-                new Color(0.06f, 0.11f, 0.20f, 0.92f), MenuUIHelpers.GoldAccent, cornerOrnaments: true);
+                new Vector2(0.32f, 0.285f), new Vector2(0.68f, 0.342f),
+                new Color(0.06f, 0.11f, 0.20f, 0.92f), MenuUIHelpers.GoldAccent, cornerOrnaments: false);
             Image nbImg = _namingBanner.GetComponent<Image>();
             if (nbImg != null) nbImg.raycastTarget = false;
 
-            _namingBannerText = MenuUIHelpers.CreateLabel(_namingBanner.transform, "", 20f, MenuUIHelpers.GoldAccent,
-                TextAlignmentOptions.Center, FontStyles.Bold, 44f);
+            _namingBannerText = MenuUIHelpers.CreateLabel(_namingBanner.transform, "", 18f, MenuUIHelpers.GoldAccent,
+                TextAlignmentOptions.Center, FontStyles.Bold, 34f);
             RectTransform nbRt = _namingBannerText.GetComponent<RectTransform>();
-            nbRt.anchorMin = Vector2.zero;
+            nbRt.anchorMin = new Vector2(0f, 0.22f);
             nbRt.anchorMax = Vector2.one;
-            nbRt.offsetMin = new Vector2(14f, 4f);
-            nbRt.offsetMax = new Vector2(-14f, -4f);
+            nbRt.offsetMin = new Vector2(10f, 0f);
+            nbRt.offsetMax = new Vector2(-10f, -2f);
             _namingBannerText.raycastTarget = false;
+
+            GameObject barBg = new GameObject("NamingProgressBg", typeof(RectTransform), typeof(Image));
+            barBg.transform.SetParent(_namingBanner.transform, false);
+            RectTransform bbgRt = barBg.GetComponent<RectTransform>();
+            bbgRt.anchorMin = new Vector2(0.03f, 0.08f);
+            bbgRt.anchorMax = new Vector2(0.97f, 0.20f);
+            bbgRt.offsetMin = Vector2.zero;
+            bbgRt.offsetMax = Vector2.zero;
+            Image bbgImg = barBg.GetComponent<Image>();
+            bbgImg.color = new Color(0.15f, 0.20f, 0.30f, 0.85f);
+            bbgImg.raycastTarget = false;
+
+            GameObject barFill = new GameObject("NamingProgressFill", typeof(RectTransform), typeof(Image));
+            barFill.transform.SetParent(barBg.transform, false);
+            RectTransform bfRt = barFill.GetComponent<RectTransform>();
+            bfRt.anchorMin = Vector2.zero;
+            bfRt.anchorMax = Vector2.one;
+            bfRt.offsetMin = Vector2.zero;
+            bfRt.offsetMax = Vector2.zero;
+            _namingProgressFill = barFill.GetComponent<Image>();
+            _namingProgressFill.color = MenuUIHelpers.GoldAccent;
+            _namingProgressFill.type = Image.Type.Filled;
+            _namingProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            _namingProgressFill.fillOrigin = 0;
+            _namingProgressFill.fillAmount = 1f;
+            _namingProgressFill.raycastTarget = false;
+
+            // Indicador visual discreto perto da mira ao segurar RMB (ícone pulsante + texto ao vivo)
+            _crosshairMicRoot = new GameObject("CrosshairMicIndicator", typeof(RectTransform));
+            _crosshairMicRoot.transform.SetParent(canvas.transform, false);
+            RectTransform cmRt = _crosshairMicRoot.GetComponent<RectTransform>();
+            cmRt.anchorMin = new Vector2(0.40f, 0.425f);
+            cmRt.anchorMax = new Vector2(0.60f, 0.468f);
+            cmRt.offsetMin = Vector2.zero;
+            cmRt.offsetMax = Vector2.zero;
+
+            GameObject dotGo = new GameObject("MicPulseDot", typeof(RectTransform), typeof(Image));
+            dotGo.transform.SetParent(_crosshairMicRoot.transform, false);
+            RectTransform dotRt = dotGo.GetComponent<RectTransform>();
+            dotRt.anchorMin = new Vector2(0.5f, 0.72f);
+            dotRt.anchorMax = new Vector2(0.5f, 0.72f);
+            dotRt.sizeDelta = new Vector2(12f, 12f);
+            _crosshairMicDot = dotGo.GetComponent<Image>();
+            _crosshairMicDot.color = new Color(1f, 0.32f, 0.36f, 0.95f);
+            _crosshairMicDot.raycastTarget = false;
+
+            _crosshairMicText = MenuUIHelpers.CreateLabel(_crosshairMicRoot.transform, "OUVINDO...", 15f, MenuUIHelpers.CyanBorder,
+                TextAlignmentOptions.Center, FontStyles.Bold, 24f);
+            RectTransform cmtRt = _crosshairMicText.GetComponent<RectTransform>();
+            cmtRt.anchorMin = new Vector2(0f, 0f);
+            cmtRt.anchorMax = new Vector2(1f, 0.65f);
+            cmtRt.offsetMin = Vector2.zero;
+            cmtRt.offsetMax = Vector2.zero;
+            _crosshairMicText.raycastTarget = false;
+            _crosshairMicRoot.SetActive(false);
             _namingBanner.SetActive(false);
 
             // Mini-painel de nomeação rápida (aberto ao pressionar [N])
@@ -929,18 +1216,53 @@ namespace MagicWorld.Magic.Voice
 
                 if (showBanner && _namingBannerText != null)
                 {
-                    int secs = Mathf.Max(1, Mathf.CeilToInt(_namingTimer));
-                    if (secs != _lastNamingSecs)
+                    float clampedT = Mathf.Max(0f, _namingTimer);
+                    int tenthSecs = Mathf.RoundToInt(clampedT * 10f);
+                    if (tenthSecs != _lastNamingSecs)
                     {
-                        _lastNamingSecs = secs;
-                        _namingBannerText.text = $"Pressione [N] para nomear esta magia... ({secs}s)";
+                        _lastNamingSecs = tenthSecs;
+                        _namingBannerText.text = $"[N] Nomear ultima magia ({clampedT:0.0}s)";
                         _namingBannerText.color = MenuUIHelpers.GoldAccent;
+                    }
+                    if (_namingProgressFill != null)
+                    {
+                        _namingProgressFill.fillAmount = Mathf.Clamp01(clampedT / NamingWindowSeconds);
                     }
                 }
                 else if (!showBanner)
                 {
                     _lastNamingSecs = -1;
                 }
+            }
+
+            if (_crosshairMicRoot != null)
+            {
+                bool showMic = _isHoldingRmb && _namingState != VoiceNamingState.TypingName;
+                if (_crosshairMicRoot.activeSelf != showMic) _crosshairMicRoot.SetActive(showMic);
+                if (showMic)
+                {
+                    if (_crosshairMicDot != null)
+                    {
+                        float pulse = 0.85f + 0.35f * Mathf.Sin(Time.unscaledTime * 11f);
+                        _crosshairMicDot.rectTransform.localScale = Vector3.one * pulse;
+                    }
+                    if (_crosshairMicText != null)
+                    {
+                        string live = !string.IsNullOrEmpty(_liveVoskTranscript)
+                            ? $"\"{_liveVoskTranscript}\""
+                            : (_recognizedWordsThisHold.Count > 0 ? string.Join(" ", _recognizedWordsThisHold) : "OUVINDO...");
+                        _crosshairMicText.text = live;
+                    }
+                }
+            }
+
+            if (_voiceStatusBarRoot != null)
+            {
+                bool grimOpen = MagicWorld.Magic.UI.GrimoirePageController.Instance != null &&
+                                MagicWorld.Magic.UI.GrimoirePageController.Instance.IsOpen;
+                bool showStatusBar = !grimOpen;
+                if (_voiceStatusBarRoot.activeSelf != showStatusBar)
+                    _voiceStatusBarRoot.SetActive(showStatusBar);
             }
 
             if (_micStatusText != null)

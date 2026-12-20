@@ -500,6 +500,9 @@ namespace MagicWorld.Networking
         private void RPC_ExecuteQuickSpell(int slotIndex, Vector3 origin, Vector3 dir)
         {
             _magePlayer?.TriggerCastAnimation();
+            MagicWorld.Magic.Audio.SpellAudioLibrary.PlayCast(
+                ElementalFusionResolver.GetBaseProfile(slotIndex == 0 ? MagicElement.Ignis : MagicElement.Lux),
+                origin);
             if (_localAuthority != null)
             {
                 _localAuthority.SpawnQuickProjectileVisualOnly(slotIndex, origin, dir);

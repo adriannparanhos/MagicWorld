@@ -206,20 +206,68 @@ namespace MagicWorld.Magic.Audio
         public static void PlayCast(ResolvedElementProfile profile, Vector3 pos)
         {
             SpellAudioLibrary lib = Load();
-            if (lib == null) return;
-            AudioClip clip = lib.GetCastClip(profile);
-            float vol = profile != null && profile.IsFusion ? 0.92f : 0.80f;
+            AudioClip clip = lib != null ? lib.GetCastClip(profile) : null;
+            if (clip == null) clip = GetFallbackSynthClip(isImpact: false);
+            float vol = profile != null && profile.IsFusion ? 1.0f : 0.92f;
             float pitch = profile != null && profile.IsFusion ? 0.95f : 1.0f;
-            PlayOneShot3D(clip, pos, volume: vol, maxDistance: 28f, pitchBase: pitch, pitchJitter: 0.06f);
+            PlayOneShot3D(clip, pos, volume: vol, maxDistance: 65f, pitchBase: pitch, pitchJitter: 0.06f);
         }
 
         public static void PlayImpact(ResolvedElementProfile profile, Vector3 pos)
         {
             SpellAudioLibrary lib = Load();
-            if (lib == null) return;
-            AudioClip clip = lib.GetImpactClip(profile);
-            float vol = profile != null && profile.IsFusion ? 0.95f : 0.84f;
-            PlayOneShot3D(clip, pos, volume: vol, maxDistance: 28f, pitchBase: 1.0f, pitchJitter: 0.06f);
+            AudioClip clip = lib != null ? lib.GetImpactClip(profile) : null;
+            if (clip == null) clip = GetFallbackSynthClip(isImpact: true);
+            float vol = profile != null && profile.IsFusion ? 1.0f : 0.94f;
+            PlayOneShot3D(clip, pos, volume: vol, maxDistance: 70f, pitchBase: 1.0f, pitchJitter: 0.06f);
+        }
+
+        public static void PlayDash(Vector3 pos)
+        {
+            SpellAudioLibrary lib = Load();
+            AudioClip clip = lib != null && lib.ventusCast != null ? lib.ventusCast : GetFallbackSynthClip(isImpact: false);
+            PlayOneShot3D(clip, pos, volume: 0.85f, maxDistance: 45f, pitchBase: 1.28f, pitchJitter: 0.08f);
+        }
+
+        private static AudioClip _fallbackCastClip;
+        private static AudioClip _fallbackImpactClip;
+
+        private static AudioClip GetFallbackSynthClip(bool isImpact)
+        {
+            if (isImpact)
+            {
+                if (_fallbackImpactClip != null) return _fallbackImpactClip;
+                const int sr = 22050;
+                int len = (int)(sr * 0.28f);
+                float[] data = new float[len];
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)sr;
+                    float env = Mathf.Exp(-t * 14f);
+                    float freq = Mathf.Lerp(180f, 55f, t / 0.28f);
+                    data[i] = (Mathf.Sin(2f * Mathf.PI * freq * t) * 0.65f + (Random.value * 2f - 1f) * 0.35f) * env;
+                }
+                _fallbackImpactClip = AudioClip.Create("FallbackSpellImpact", len, 1, sr, false);
+                _fallbackImpactClip.SetData(data, 0);
+                return _fallbackImpactClip;
+            }
+            else
+            {
+                if (_fallbackCastClip != null) return _fallbackCastClip;
+                const int sr = 22050;
+                int len = (int)(sr * 0.22f);
+                float[] data = new float[len];
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)sr;
+                    float env = Mathf.Sin(Mathf.PI * (t / 0.22f));
+                    float freq = Mathf.Lerp(320f, 780f, t / 0.22f);
+                    data[i] = (Mathf.Sin(2f * Mathf.PI * freq * t) * 0.55f + (Random.value * 2f - 1f) * 0.25f) * env;
+                }
+                _fallbackCastClip = AudioClip.Create("FallbackSpellCast", len, 1, sr, false);
+                _fallbackCastClip.SetData(data, 0);
+                return _fallbackCastClip;
+            }
         }
 
         public static void PlayPortaArm(Vector3 pos)
@@ -254,8 +302,8 @@ namespace MagicWorld.Magic.Audio
         public static AudioSource PlayOneShot3D(
             AudioClip clip,
             Vector3 position,
-            float volume = 0.82f,
-            float maxDistance = 28f,
+            float volume = 0.90f,
+            float maxDistance = 65f,
             float pitchBase = 1.0f,
             float pitchJitter = 0.06f)
         {
@@ -268,10 +316,10 @@ namespace MagicWorld.Magic.Audio
             src.clip = clip;
             src.volume = Mathf.Clamp01(volume);
             src.pitch = Mathf.Clamp(pitchBase + Random.Range(-pitchJitter, pitchJitter), 0.5f, 1.8f);
-            src.spatialBlend = 1.0f;
+            src.spatialBlend = 0.65f;
             src.rolloffMode = AudioRolloffMode.Linear;
-            src.minDistance = 3.0f;
-            src.maxDistance = Mathf.Max(4.0f, maxDistance);
+            src.minDistance = 8.0f;
+            src.maxDistance = Mathf.Max(24.0f, maxDistance);
             src.dopplerLevel = 0f;
             src.playOnAwake = false;
             src.loop = false;
@@ -304,10 +352,10 @@ namespace MagicWorld.Magic.Audio
             _source.clip = clip;
             _source.volume = Mathf.Clamp01(volume);
             _source.pitch = Mathf.Clamp(1.0f + Random.Range(-0.05f, 0.05f), 0.85f, 1.15f);
-            _source.spatialBlend = 1.0f;
+            _source.spatialBlend = 0.65f;
             _source.rolloffMode = AudioRolloffMode.Linear;
-            _source.minDistance = 3.0f;
-            _source.maxDistance = Mathf.Max(4.0f, maxDistance);
+            _source.minDistance = 8.0f;
+            _source.maxDistance = Mathf.Max(30.0f, maxDistance);
             _source.dopplerLevel = 0f;
             _source.playOnAwake = false;
             _source.loop = true;

@@ -16,12 +16,10 @@ namespace MagicWorld.Player
     /// </summary>
     public sealed class MageCameraController : MonoBehaviour
     {
-        [Header("Perspective Toggle")]
-        [SerializeField] private bool isThirdPerson = false;
-        [SerializeField] private Vector3 firstPersonLocalPos = new Vector3(0f, 1.58f, 0f);
+        [Header("Third-Person Camera")]
+        [SerializeField] private bool isThirdPerson = true;
         // Enquadramento Over-the-Shoulder estilo Unreal Engine 4: descentraliza o mago para a esquerda deixando o crosshair central 100% livre
         [SerializeField] private Vector3 shoulderOffset = new Vector3(1.05f, 1.80f, 0f);
-        [SerializeField] private float transitionSmoothSpeed = 14f;
 
         [Header("Third-Person Zoom")]
         [SerializeField] private float minZoomDistance = 2.0f;
@@ -35,6 +33,10 @@ namespace MagicWorld.Player
         [SerializeField] private float collisionPadding = 0.15f;
         [SerializeField] private float minClippedDistance = 0.45f;
 
+        [Header("Dynamic FOV & Micro Shake")]
+        [SerializeField] private float baseFov = 60f;
+        [SerializeField] private float fovSmoothSpeed = 9f;
+
         private Transform _playerRoot;
         private Camera _camera;
         private bool _isLocalOwner;
@@ -42,18 +44,23 @@ namespace MagicWorld.Player
         private float _targetZoomDistance;
         private float _currentZoomDistance;
         private float _lastResolvedDistance;
-        private float _blendWeight; // 0 = 1ª pessoa, 1 = 3ª pessoa
+        private float _targetFov = 60f;
+        private float _shakeRemaining;
+        private float _shakeDuration;
+        private float _shakeIntensity;
         private bool _isClippedByGeometry;
         private bool _poseInitialized;
 
         public event Action<bool> OnPerspectiveChanged;
 
-        public bool IsThirdPerson => isThirdPerson;
+        public bool IsThirdPerson => true;
         public float MinZoomDistance => minZoomDistance;
         public float MaxZoomDistance => maxZoomDistance;
         public float TargetZoomDistance => _targetZoomDistance;
         public float CurrentZoomDistance => _currentZoomDistance;
         public float LastResolvedDistance => _lastResolvedDistance;
+        public float CurrentFov => _camera != null ? _camera.fieldOfView : baseFov;
+        public float BaseFov => baseFov;
         public bool IsClippedByGeometry => _isClippedByGeometry;
         public Vector3 ShoulderOffset => shoulderOffset;
 
@@ -62,11 +69,31 @@ namespace MagicWorld.Player
             _playerRoot = playerRoot != null ? playerRoot : transform;
             _camera = playerCamera;
             _isLocalOwner = isLocalOwner;
+            isThirdPerson = true;
             _targetZoomDistance = Mathf.Clamp(defaultZoomDistance, minZoomDistance, maxZoomDistance);
             _currentZoomDistance = _targetZoomDistance;
-            _lastResolvedDistance = isThirdPerson ? _currentZoomDistance : 0f;
-            _blendWeight = isThirdPerson ? 1f : 0f;
+            _lastResolvedDistance = _currentZoomDistance;
+            _targetFov = baseFov;
+            if (_camera != null) _camera.fieldOfView = baseFov;
             _poseInitialized = false;
+        }
+
+        public void SetTargetFov(float fov)
+        {
+            _targetFov = Mathf.Clamp(fov, 50f, 95f);
+        }
+
+        public void TriggerMicroShake(float intensity, float duration = 0.14f)
+        {
+            if (!_isLocalOwner) return;
+            float clampedI = Mathf.Clamp(intensity, 0.02f, 0.45f);
+            float clampedD = Mathf.Clamp(duration, 0.05f, 0.45f);
+            if (clampedI >= _shakeIntensity || _shakeRemaining <= 0.01f)
+            {
+                _shakeIntensity = clampedI;
+                _shakeDuration = clampedD;
+                _shakeRemaining = clampedD;
+            }
         }
 
         private void Awake()
@@ -81,38 +108,28 @@ namespace MagicWorld.Player
             if (!_isLocalOwner) return;
             if (IsTypingInTextField()) return;
 
-            Keyboard kb = Keyboard.current;
-            if (kb != null && kb.cKey.wasPressedThisFrame)
+            Mouse mouse = Mouse.current;
+            if (mouse != null)
             {
-                ToggleCameraMode();
-            }
-
-            if (isThirdPerson)
-            {
-                Mouse mouse = Mouse.current;
-                if (mouse != null)
+                float rawScroll = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(rawScroll) > 0.01f)
                 {
-                    float rawScroll = mouse.scroll.ReadValue().y;
-                    if (Mathf.Abs(rawScroll) > 0.01f)
-                    {
-                        // No Input System do Windows cada notch costuma ser ±120; normaliza de forma segura
-                        float notches = Mathf.Abs(rawScroll) >= 20f ? (rawScroll / 120f) : rawScroll;
-                        AdjustZoom(notches);
-                    }
+                    // No Input System do Windows cada notch costuma ser ±120; normaliza de forma segura
+                    float notches = Mathf.Abs(rawScroll) >= 20f ? (rawScroll / 120f) : rawScroll;
+                    AdjustZoom(notches);
                 }
             }
         }
 
         public void ToggleCameraMode()
         {
-            SetThirdPerson(!isThirdPerson);
+            SetThirdPerson(true);
         }
 
         public void SetThirdPerson(bool thirdPerson)
         {
-            if (isThirdPerson == thirdPerson) return;
-            isThirdPerson = thirdPerson;
-            OnPerspectiveChanged?.Invoke(isThirdPerson);
+            isThirdPerson = true;
+            OnPerspectiveChanged?.Invoke(true);
         }
 
         /// <summary>
@@ -138,43 +155,52 @@ namespace MagicWorld.Player
         {
             if (!_isLocalOwner || _camera == null || _playerRoot == null) return;
 
-            float clampedPitch = isThirdPerson
-                ? Mathf.Clamp(pitch, -65f, 72f)
-                : Mathf.Clamp(pitch, -85f, 85f);
-
+            float clampedPitch = Mathf.Clamp(pitch, -65f, 72f);
             Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
             Quaternion camRot = Quaternion.Euler(clampedPitch, yaw, 0f);
 
-            float targetBlend = isThirdPerson ? 1f : 0f;
             if (instant || !_poseInitialized)
             {
-                _blendWeight = targetBlend;
                 _currentZoomDistance = _targetZoomDistance;
                 _poseInitialized = true;
             }
             else
             {
-                _blendWeight = Mathf.Lerp(_blendWeight, targetBlend, Mathf.Clamp01(dt * transitionSmoothSpeed));
                 _currentZoomDistance = Mathf.Lerp(_currentZoomDistance, _targetZoomDistance, Mathf.Clamp01(dt * zoomSmoothSpeed));
             }
 
-            Vector3 fpWorldPos = _playerRoot.position + yawRot * firstPersonLocalPos;
             Vector3 tpPivot = _playerRoot.position + yawRot * shoulderOffset;
             Vector3 camBackDir = -(camRot * Vector3.forward);
 
             float desiredDist = _currentZoomDistance;
             float resolvedDist = ResolveCollisionDistance(tpPivot, camBackDir, desiredDist, out bool clipped);
-            _isClippedByGeometry = isThirdPerson && clipped;
-            _lastResolvedDistance = isThirdPerson ? resolvedDist : 0f;
+            _isClippedByGeometry = clipped;
+            _lastResolvedDistance = resolvedDist;
 
-            Vector3 tpWorldPos = tpPivot + camBackDir * resolvedDist;
-            Vector3 targetWorldPos = Vector3.Lerp(fpWorldPos, tpWorldPos, _blendWeight) + camRot * shakeLocalOffset;
-
+            // FOV Dinâmico suave (Dash / Voo / Mach 1 / Mach 2)
+            float targetFov = Mathf.Clamp(_targetFov, 50f, 95f);
             if (instant)
-                _camera.transform.position = targetWorldPos;
+                _camera.fieldOfView = targetFov;
             else
-                _camera.transform.position = Vector3.Lerp(_camera.transform.position, targetWorldPos, Mathf.Clamp01(dt * 26f));
+                _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, targetFov, Mathf.Clamp01(dt * fovSmoothSpeed));
 
+            // Micro Camera Shake próprio (Dash / Magias / Dano)
+            Vector3 microShake = Vector3.zero;
+            if (_shakeRemaining > 0f)
+            {
+                _shakeRemaining = Mathf.Max(0f, _shakeRemaining - dt);
+                float falloff = _shakeDuration > 0.001f ? (_shakeRemaining / _shakeDuration) : 0f;
+                float mag = _shakeIntensity * falloff;
+                float t = Time.unscaledTime * 55f;
+                microShake = new Vector3(
+                    (Mathf.PerlinNoise(t, 1.3f) - 0.5f) * 2f * mag,
+                    (Mathf.PerlinNoise(2.7f, t) - 0.5f) * 2f * mag,
+                    0f);
+            }
+
+            // Posiciona diretamente sem lag de rotação para eliminar travamentos/micro-stutter ao virar a câmera
+            Vector3 targetWorldPos = tpPivot + camBackDir * resolvedDist + camRot * (shakeLocalOffset + microShake);
+            _camera.transform.position = targetWorldPos;
             _camera.transform.rotation = camRot;
         }
 

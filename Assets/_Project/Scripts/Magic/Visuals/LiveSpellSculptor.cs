@@ -24,7 +24,7 @@ namespace MagicWorld.Magic.Visuals
         private readonly List<LineRenderer> _linkRenderers = new List<LineRenderer>();
         private readonly List<LineRenderer> _outerArcRenderers = new List<LineRenderer>();
         private LineRenderer _directionArrowRenderer;
-        private LineRenderer _ghostRingRenderer;
+        private GameObject _ghostLuminousCircle;
         private ParticleSystem _elementParticles;
         private StaffElementalManifest _staffManifest;
         private Material _lineMaterial;
@@ -308,15 +308,27 @@ namespace MagicWorld.Magic.Visuals
             switch (primary.location)
             {
                 case CastLocation.Surgo:
-                    ghostPos = casterPos + flatFwd * 5.0f + Vector3.up * 0.15f;
+                    ghostPos = casterPos + flatFwd * 5.0f;
                     break;
                 case CastLocation.Cado:
-                    ghostPos = casterPos + flatFwd * 7.0f + Vector3.up * 5.5f;
+                    ghostPos = casterPos + flatFwd * 7.5f;
+                    break;
+                default:
+                    ghostPos = casterPos + flatFwd * 5.0f;
                     break;
             }
 
+            // Ajusta exatamente sobre a superfície do chão/terreno abaixo da prévia
+            if (Physics.Raycast(ghostPos + Vector3.up * 8f, Vector3.down, out RaycastHit gHit, 28f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                ghostPos = gHit.point + Vector3.up * 0.06f;
+            }
+            else
+            {
+                ghostPos += Vector3.up * 0.12f;
+            }
+
             _ghostRoot.transform.position = ghostPos;
-            _ghostRoot.transform.Rotate(Vector3.up, 45f * Time.deltaTime, Space.World);
         }
 
         private void EnsureVisualRig()
@@ -372,9 +384,14 @@ namespace MagicWorld.Magic.Visuals
                 _magicCircleApplier.RefreshTargets();
             }
 
-            // Círculo fantasma de localização
+            // Prévia luminosa de área no chão (texturas T_Circle_OuterRunes + T_Circle_InnerStar na cor do elemento)
             _ghostRoot = new GameObject("LiveSpellSculptor_Ghost");
-            _ghostRingRenderer = CreateLine("GhostRing", _ghostRoot.transform, 0.032f);
+            _ghostLuminousCircle = LuminousAoECircleBuilder.CreateGroundMagicCircle(
+                _ghostRoot.transform,
+                "GhostLuminousAoECircle",
+                radius: 2.2f,
+                elementColor: Color.white,
+                out _);
             _ghostRoot.SetActive(false);
         }
 
@@ -465,13 +482,16 @@ namespace MagicWorld.Magic.Visuals
             // 4. Indicador de Trajetória 3D compacto (Vor, Sequor, Spargo, Reverbero, Redeo)
             BuildTrajectoryIndicator(_activeDraft.PrimaryCircle.trajectory, outerRadius + 0.12f, verticalPlane, hdrCol);
 
-            // 5. Círculo fantasma de localização
-            Vector3[] ghostPts = BuildShapePoints(_activeDraft.PrimaryCircle.shape, 0.95f, false);
-            _ghostRingRenderer.positionCount = ghostPts.Length;
-            _ghostRingRenderer.SetPositions(ghostPts);
-            Color ghostCol = new Color(softCol.r, softCol.g, softCol.b, 0.55f);
-            _ghostRingRenderer.startColor = ghostCol;
-            _ghostRingRenderer.endColor = ghostCol;
+            // 5. Prévia luminosa de área no chão (cor exata do elemento conjurado)
+            Color exactElemCol = LuminousAoECircleBuilder.ResolveExactElementColor(_activeProfile, _activeDraft.PrimaryCircle.element);
+            float previewRadius = _activeDraft.PrimaryCircle.shape == InvocationShape.Penta ? 3.2f : 2.1f;
+            if (_draftHasMultipleCirclesForPreview()) previewRadius *= 1.25f;
+            LuminousAoECircleBuilder.UpdateGroundMagicCircle(_ghostLuminousCircle, previewRadius, exactElemCol, intensity: 2.6f);
+        }
+
+        private bool _draftHasMultipleCirclesForPreview()
+        {
+            return _activeDraft != null && _activeDraft.circles != null && _activeDraft.circles.Count >= 2;
         }
 
         private static Color ClampHdrColor(Color c, float intensity)

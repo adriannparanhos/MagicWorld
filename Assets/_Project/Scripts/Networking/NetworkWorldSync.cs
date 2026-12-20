@@ -60,7 +60,7 @@ namespace MagicWorld.Networking
                 Keyboard kb = Keyboard.current;
                 if (kb != null && (EventSystem.current == null || EventSystem.current.currentSelectedGameObject == null))
                 {
-                    if (kb.nKey.wasPressedThisFrame || kb.f8Key.wasPressedThisFrame)
+                    if (kb.f8Key.wasPressedThisFrame)
                     {
                         bool currentlyNight = NormalizedTimeOfDay >= 0.5f;
                         NormalizedTimeOfDay = currentlyNight ? 0.22f : 0.75f;

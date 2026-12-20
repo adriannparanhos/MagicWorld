@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Text;
+using MagicWorld.Combat;
+using MagicWorld.Core;
 using MagicWorld.Magic.Core;
 using MagicWorld.Magic.Visuals;
 using MagicWorld.Magic.Voice;
@@ -28,11 +30,62 @@ namespace MagicWorld.Magic.UI
         public event Action<SpellBlueprint> OnSpellCastRequested;
 
         private GameObject _overlayPanel;
-        private TMP_Text _headerStepText;
-        private TMP_Text _pageTitleText;
-        private TMP_Text _summaryLineText;
-        private TMP_Text _optionsBodyText;
+        private RectTransform _barRootRt;
+        private CanvasGroup _barCanvasGroup;
+        private CanvasGroup _cardsCanvasGroup;
+
+        // Linha de Montagem (Slots de Conjuração Ativa) + Destaque de MP / CD
+        private TMP_Text _circleStepBadge;
+        private AssemblySlotView[] _assemblySlots;
+        private RectTransform _manaPillRt;
+        private TMP_Text _manaCdText;
         private TMP_Text _footerHintText;
+
+        // Barra Horizontal de Cards Compactos (Estilo Magicka: até 7 cards quadrados lado a lado)
+        private OptionCardView[] _optionCards;
+        private AudioSource _uiAudioSource;
+        private static AudioClip _runicClickClip;
+        private static Sprite _diamondIconSprite;
+        private static Sprite _circleIconSprite;
+        private static Sprite _ringIconSprite;
+
+        private float _openAnim;
+        private float _manaShakeTimer;
+        private Vector2 _manaPillBasePos;
+
+        private struct CardDescriptor
+        {
+            public int KeyNum;
+            public string Title;
+            public string Tag;
+            public Color AccentColor;
+            public GrimoireIconId IconId;
+        }
+
+        private sealed class OptionCardView
+        {
+            public GameObject Root;
+            public RectTransform Rect;
+            public Image BorderImage;
+            public Image BgImage;
+            public Image IconImage;
+            public TMP_Text KeyText;
+            public TMP_Text TitleText;
+            public TMP_Text TagText;
+            public Color BaseBorderColor;
+            public float PulseTimer;
+        }
+
+        private sealed class AssemblySlotView
+        {
+            public RectTransform Rect;
+            public Image BorderImage;
+            public Image BgImage;
+            public Image IconImage;
+            public TMP_Text LabelText;
+            public TMP_Text ValueText;
+            public float PopTimer;
+        }
 
         public const int TotalPages = 4;
 
@@ -78,6 +131,8 @@ namespace MagicWorld.Magic.UI
 
         private void Update()
         {
+            UpdateBarAnimations();
+
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
@@ -146,7 +201,7 @@ namespace MagicWorld.Magic.UI
         public void SetOpen(bool open, bool notifyNetwork = true)
         {
             _isOpen = open;
-            if (_overlayPanel != null) _overlayPanel.SetActive(open);
+            if (_overlayPanel != null && open) _overlayPanel.SetActive(true);
 
             // Bloqueia apenas push-to-talk V enquanto folheia; WASD, Pulo, Mouse e Cursor permanecem 100% livres!
             VoiceSpellRecorder voice = FindAnyObjectByType<VoiceSpellRecorder>();
@@ -162,6 +217,7 @@ namespace MagicWorld.Magic.UI
                 _dictionaryDeleteMode = false;
                 RefreshOverlayText();
                 PushLiveSculpt();
+                PlayRunicClick(pitchOverride: 1.06f);
             }
             else
             {
@@ -183,6 +239,7 @@ namespace MagicWorld.Magic.UI
             {
                 case 1: // 1. ELEMENTUM (1..7)
                     if (num < 1 || num > 7) return;
+                    TriggerCardClickJuice(num - 1, assemblySlotToPop: 0);
                     cur.element = (MagicElement)num; // Aqua=1 .. Gravis=7
                     // Atalho UX de Fusão/Empilhamento: herda Forma/Modo do círculo anterior e pula direto para Sigillum (Página 4)!
                     if (IsCurrentCircleFusionLinked())
@@ -203,6 +260,7 @@ namespace MagicWorld.Magic.UI
 
                 case 2: // 2. FORMA (1..7: Trias, Flux, Penta, Quadra, Orbis, Saltus, Custos)
                     if (num < 1 || num > 7) return;
+                    TriggerCardClickJuice(num - 1, assemblySlotToPop: 1);
                     _isFluxFormSelected = false;
                     switch (num)
                     {
@@ -255,22 +313,38 @@ namespace MagicWorld.Magic.UI
 
                 case 3: // 3. MODUS (Modificador 100% Contextual — ZERO opções mortas!)
                     if (!ApplyContextualModus(cur, num)) return;
+                    TriggerCardClickJuice(num - 1, assemblySlotToPop: 2);
                     AdvancePage(4);
                     break;
 
                 case 4: // 4. SIGILLUM: Selar (1), Armadilha (2), Fusão Rápida (3), Gatilho (4) ou Hospedeiro (5)
                     if (num == 1)
                     {
+                        if (!HasEnoughManaForCurrentDraft())
+                        {
+                            _manaShakeTimer = 0.28f;
+                            PlayRunicClick(pitchOverride: 0.72f);
+                            return;
+                        }
+                        TriggerCardClickJuice(0, assemblySlotToPop: -1);
                         _draft.outerTrigger = OuterRingTrigger.Clavis;
                         FinalizeAndCast();
                     }
                     else if (num == 2)
                     {
+                        if (!HasEnoughManaForCurrentDraft())
+                        {
+                            _manaShakeTimer = 0.28f;
+                            PlayRunicClick(pitchOverride: 0.72f);
+                            return;
+                        }
+                        TriggerCardClickJuice(1, assemblySlotToPop: -1);
                         _draft.outerTrigger = OuterRingTrigger.Porta;
                         FinalizeAndCast();
                     }
                     else if (num == 3 && _draft.circles.Count < SpellBlueprint.MaxCircles)
                     {
+                        TriggerCardClickJuice(2, assemblySlotToPop: -1);
                         int linkIdx = _draft.circles.Count - 1;
                         _draft.SetLinkMode(linkIdx, CircleCombineMode.Fusion);
                         MagicCircleData next = cur.Clone();
@@ -280,6 +354,7 @@ namespace MagicWorld.Magic.UI
                     }
                     else if (num == 4 && _draft.circles.Count < SpellBlueprint.MaxCircles)
                     {
+                        TriggerCardClickJuice(3, assemblySlotToPop: -1);
                         int linkIdx = _draft.circles.Count - 1;
                         _draft.SetLinkMode(linkIdx, CircleCombineMode.OnHitTrigger);
                         MagicCircleData next = new MagicCircleData();
@@ -290,6 +365,7 @@ namespace MagicWorld.Magic.UI
                     }
                     else if (num == 5 && _draft.circles.Count < SpellBlueprint.MaxCircles)
                     {
+                        TriggerCardClickJuice(4, assemblySlotToPop: -1);
                         int linkIdx = _draft.circles.Count - 1;
                         _draft.SetLinkMode(linkIdx, CircleCombineMode.Host);
                         MagicCircleData next = new MagicCircleData();
@@ -478,8 +554,8 @@ namespace MagicWorld.Magic.UI
         {
             if (notifyNamingFlow)
             {
-                // Fluxo B: inicia janela de 5s ("Segure [RMB] para nomear esta magia...")
-                VoiceSpellController.Instance?.NotifyGrimoireSpellCast(toCast);
+                // Inicia janela de 10s ("[N] Nomear ultima magia (10.0s)") garantindo instancia ativa
+                VoiceSpellController.EnsureInstance().NotifyGrimoireSpellCast(toCast);
             }
 
             if (OnSpellCastRequested != null)
@@ -536,7 +612,8 @@ namespace MagicWorld.Magic.UI
 
         private void BuildDiegeticOverlay()
         {
-            // Cria um Canvas ScreenSpaceOverlay dedicado para NUNCA cair por engano em um WorldSpace Canvas (ex: WorldHealthBar)
+            EnsureProceduralIconSprites();
+
             GameObject canvasGo = new GameObject("GrimoireOverlayCanvas", typeof(Canvas), typeof(CanvasScaler));
             canvasGo.transform.SetParent(transform, false);
             Canvas canvas = canvasGo.GetComponent<Canvas>();
@@ -549,280 +626,847 @@ namespace MagicWorld.Magic.UI
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
 
-            // Painel limpo ancorado acima das barras de HP/MP no canto inferior esquerdo (sem sobrepor HP/MP nem mira)
-            _overlayPanel = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "GrimoireDiegeticOverlay",
-                new Vector2(0.015f, 0.145f), new Vector2(0.375f, 0.655f),
-                new Color(0.043f, 0.063f, 0.125f, 0.90f), MenuUIHelpers.GoldAccent, cornerOrnaments: true);
+            // Container horizontal compacto estilo Magicka na base da tela (acima da barra de atalhos padrão, >95% livre!)
+            _overlayPanel = new GameObject("GrimoireMagickaBar", typeof(RectTransform), typeof(CanvasGroup));
+            _overlayPanel.transform.SetParent(canvas.transform, false);
+            _barRootRt = _overlayPanel.GetComponent<RectTransform>();
+            _barRootRt.anchorMin = new Vector2(0.16f, 0.088f);
+            _barRootRt.anchorMax = new Vector2(0.84f, 0.275f);
+            _barRootRt.offsetMin = Vector2.zero;
+            _barRootRt.offsetMax = Vector2.zero;
+            _barCanvasGroup = _overlayPanel.GetComponent<CanvasGroup>();
+            _barCanvasGroup.alpha = 0f;
+            _barCanvasGroup.blocksRaycasts = false;
+            _barCanvasGroup.interactable = false;
 
-            // Nunca intercepta cliques de mouse para manter combate/câmera 100% livres
-            Image bgImg = _overlayPanel.GetComponent<Image>();
-            if (bgImg != null) bgImg.raycastTarget = false;
+            VerticalLayoutGroup rootVBox = _overlayPanel.AddComponent<VerticalLayoutGroup>();
+            rootVBox.spacing = 6f;
+            rootVBox.padding = new RectOffset(8, 8, 4, 4);
+            rootVBox.childAlignment = TextAnchor.LowerCenter;
+            rootVBox.childControlWidth = true;
+            rootVBox.childControlHeight = false;
+            rootVBox.childForceExpandWidth = false;
+            rootVBox.childForceExpandHeight = false;
 
-            MenuUIHelpers.AddVBox(_overlayPanel, spacing: 6f, padding: 18);
+            // 1. LINHA DE MONTAGEM (Slots de Conjuração Ativa + MP/CD compacto)
+            GameObject topRow = new GameObject("AssemblySlotsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            topRow.transform.SetParent(_overlayPanel.transform, false);
+            topRow.GetComponent<LayoutElement>().preferredHeight = 42f;
+            HorizontalLayoutGroup topH = topRow.GetComponent<HorizontalLayoutGroup>();
+            topH.spacing = 8f;
+            topH.childAlignment = TextAnchor.MiddleCenter;
+            topH.childControlWidth = false;
+            topH.childControlHeight = true;
+            topH.childForceExpandWidth = false;
+            topH.childForceExpandHeight = false;
 
-            _headerStepText = MenuUIHelpers.CreateLabel(_overlayPanel.transform, "CIRCULO 1/3  |  PAGINA 1/6", 17f, MenuUIHelpers.CyanBorder, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 24f);
-            _pageTitleText = MenuUIHelpers.CreateLabel(_overlayPanel.transform, "1. ELEMENTO", 24f, MenuUIHelpers.GoldAccent, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 32f);
-            MenuUIHelpers.CreateArcaneDivider(_overlayPanel.transform, MenuUIHelpers.GoldAccent, 10f);
+            _circleStepBadge = CreateCompactPill(topRow.transform, "CircleBadge", "C1/3", 68f,
+                new Color(0.06f, 0.09f, 0.16f, 0.90f), MenuUIHelpers.CyanBorder, 15f, out _);
 
-            _summaryLineText = MenuUIHelpers.CreateLabel(_overlayPanel.transform, "", 16f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Italic, 24f);
+            _assemblySlots = new AssemblySlotView[3];
+            string[] slotLabels = { "ELEMENTO", "FORMA", "MODUS" };
+            for (int i = 0; i < 3; i++)
+            {
+                if (i > 0)
+                {
+                    TMP_Text arrow = MenuUIHelpers.CreateLabel(topRow.transform, ">", 18f, new Color(0.75f, 0.85f, 0.95f, 0.75f),
+                        TextAlignmentOptions.Center, FontStyles.Bold, 34f);
+                    LayoutElement ale = arrow.gameObject.GetComponent<LayoutElement>();
+                    ale.preferredWidth = 18f;
+                }
+                _assemblySlots[i] = CreateAssemblySlot(topRow.transform, slotLabels[i]);
+            }
 
-            _optionsBodyText = MenuUIHelpers.CreateLabel(_overlayPanel.transform, "", 20f, Color.white, TextAlignmentOptions.TopLeft, FontStyles.Normal, 250f);
-            LayoutElement bodyLe = _optionsBodyText.GetComponent<LayoutElement>();
-            bodyLe.flexibleHeight = 1f;
-            _optionsBodyText.lineSpacing = 10f;
+            _manaCdText = CreateCompactPill(topRow.transform, "ManaCdPill", "18 MP | 0.6s", 148f,
+                new Color(0.06f, 0.09f, 0.16f, 0.90f), MenuUIHelpers.GoldAccent, 15f, out _manaPillRt);
+            _manaPillBasePos = _manaPillRt != null ? _manaPillRt.anchoredPosition : Vector2.zero;
 
-            MenuUIHelpers.CreateArcaneDivider(_overlayPanel.transform, MenuUIHelpers.CyanBorder, 8f);
-            _footerHintText = MenuUIHelpers.CreateLabel(_overlayPanel.transform, "[1-9 / 0] Escolher  |  [Tab] Dicionario  |  [Backspace] Voltar  |  [G] Fechar", 14f, MenuUIHelpers.CyanBorder, TextAlignmentOptions.Center, FontStyles.Bold, 22f);
+            // 2. BARRA HORIZONTAL DE CARDS QUADRADOS COMPACTOS (1..7)
+            GameObject cardsRow = new GameObject("OptionCardsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement), typeof(CanvasGroup));
+            cardsRow.transform.SetParent(_overlayPanel.transform, false);
+            cardsRow.GetComponent<LayoutElement>().preferredHeight = 96f;
+            _cardsCanvasGroup = cardsRow.GetComponent<CanvasGroup>();
+            _cardsCanvasGroup.blocksRaycasts = false;
+            _cardsCanvasGroup.interactable = false;
+
+            HorizontalLayoutGroup cardsH = cardsRow.GetComponent<HorizontalLayoutGroup>();
+            cardsH.spacing = 10f;
+            cardsH.childAlignment = TextAnchor.MiddleCenter;
+            cardsH.childControlWidth = false;
+            cardsH.childControlHeight = false;
+            cardsH.childForceExpandWidth = false;
+            cardsH.childForceExpandHeight = false;
+
+            _optionCards = new OptionCardView[7];
+            for (int i = 0; i < 7; i++)
+            {
+                _optionCards[i] = CreateOptionCard(cardsRow.transform, i + 1);
+            }
+
+            // 3. RODAPÉ DISCRETO DE ATALHOS
+            _footerHintText = MenuUIHelpers.CreateLabel(_overlayPanel.transform,
+                "[1-7] Escolher  |  [Tab] Dicionario  |  [Backspace] Voltar  |  [G] Fechar",
+                13f, new Color(0.75f, 0.88f, 1f, 0.80f), TextAlignmentOptions.Center, FontStyles.Bold, 20f);
+            _footerHintText.raycastTarget = false;
+        }
+
+        private static TMP_Text CreateCompactPill(Transform parent, string name, string initialText, float width, Color bgCol, Color borderCol, float fontSize, out RectTransform pillRt)
+        {
+            GameObject borderGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            borderGo.transform.SetParent(parent, false);
+            pillRt = borderGo.GetComponent<RectTransform>();
+            pillRt.sizeDelta = new Vector2(width, 38f);
+            LayoutElement le = borderGo.GetComponent<LayoutElement>();
+            le.preferredWidth = width;
+            le.preferredHeight = 38f;
+
+            Image borderImg = borderGo.GetComponent<Image>();
+            borderImg.color = borderCol;
+            borderImg.raycastTarget = false;
+
+            GameObject innerGo = new GameObject("Inner", typeof(RectTransform), typeof(Image));
+            innerGo.transform.SetParent(borderGo.transform, false);
+            RectTransform irt = innerGo.GetComponent<RectTransform>();
+            irt.anchorMin = Vector2.zero;
+            irt.anchorMax = Vector2.one;
+            irt.offsetMin = new Vector2(2f, 2f);
+            irt.offsetMax = new Vector2(-2f, -2f);
+            Image bgImg = innerGo.GetComponent<Image>();
+            bgImg.color = bgCol;
+            bgImg.raycastTarget = false;
+
+            TMP_Text txt = MenuUIHelpers.CreateLabel(innerGo.transform, initialText, fontSize, Color.white, TextAlignmentOptions.Center, FontStyles.Bold, 32f);
+            RectTransform trt = txt.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(4f, 0f);
+            trt.offsetMax = new Vector2(-4f, 0f);
+            txt.raycastTarget = false;
+            return txt;
+        }
+
+        private static AssemblySlotView CreateAssemblySlot(Transform parent, string slotLabel)
+        {
+            GameObject borderGo = new GameObject($"Slot_{slotLabel}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            borderGo.transform.SetParent(parent, false);
+            RectTransform rt = borderGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(142f, 38f);
+            LayoutElement le = borderGo.GetComponent<LayoutElement>();
+            le.preferredWidth = 142f;
+            le.preferredHeight = 38f;
+
+            Image borderImg = borderGo.GetComponent<Image>();
+            borderImg.color = new Color(0.35f, 0.45f, 0.60f, 0.85f);
+            borderImg.raycastTarget = false;
+
+            GameObject innerGo = new GameObject("Bg", typeof(RectTransform), typeof(Image));
+            innerGo.transform.SetParent(borderGo.transform, false);
+            RectTransform irt = innerGo.GetComponent<RectTransform>();
+            irt.anchorMin = Vector2.zero;
+            irt.anchorMax = Vector2.one;
+            irt.offsetMin = new Vector2(2f, 2f);
+            irt.offsetMax = new Vector2(-2f, -2f);
+            Image bgImg = innerGo.GetComponent<Image>();
+            bgImg.color = new Color(0.05f, 0.08f, 0.14f, 0.90f);
+            bgImg.raycastTarget = false;
+
+            GameObject iconGo = new GameObject("SlotIcon", typeof(RectTransform), typeof(Image));
+            iconGo.transform.SetParent(innerGo.transform, false);
+            RectTransform icrt = iconGo.GetComponent<RectTransform>();
+            icrt.anchorMin = new Vector2(0f, 0.5f);
+            icrt.anchorMax = new Vector2(0f, 0.5f);
+            icrt.anchoredPosition = new Vector2(16f, 0f);
+            icrt.sizeDelta = new Vector2(20f, 20f);
+            Image slotIcon = iconGo.GetComponent<Image>();
+            slotIcon.raycastTarget = false;
+            slotIcon.enabled = false;
+
+            TMP_Text lbl = MenuUIHelpers.CreateLabel(innerGo.transform, slotLabel, 9.5f, new Color(0.65f, 0.78f, 0.92f, 0.85f),
+                TextAlignmentOptions.Top, FontStyles.Bold, 14f);
+            RectTransform lrt = lbl.GetComponent<RectTransform>();
+            lrt.anchorMin = new Vector2(0.20f, 0.56f);
+            lrt.anchorMax = new Vector2(1f, 1f);
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            lbl.raycastTarget = false;
+
+            TMP_Text val = MenuUIHelpers.CreateLabel(innerGo.transform, "---", 14f, Color.white,
+                TextAlignmentOptions.Bottom, FontStyles.Bold, 20f);
+            RectTransform vrt = val.GetComponent<RectTransform>();
+            vrt.anchorMin = new Vector2(0.20f, 0.04f);
+            vrt.anchorMax = new Vector2(1f, 0.64f);
+            vrt.offsetMin = new Vector2(2f, 0f);
+            vrt.offsetMax = new Vector2(-4f, 0f);
+            val.raycastTarget = false;
+
+            return new AssemblySlotView
+            {
+                Rect = rt,
+                BorderImage = borderImg,
+                BgImage = bgImg,
+                IconImage = slotIcon,
+                LabelText = lbl,
+                ValueText = val
+            };
+        }
+
+        private static OptionCardView CreateOptionCard(Transform parent, int keyIndex)
+        {
+            GameObject borderGo = new GameObject($"Card_{keyIndex}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            borderGo.transform.SetParent(parent, false);
+            RectTransform rt = borderGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(106f, 92f);
+            LayoutElement le = borderGo.GetComponent<LayoutElement>();
+            le.preferredWidth = 106f;
+            le.preferredHeight = 92f;
+
+            Image borderImg = borderGo.GetComponent<Image>();
+            borderImg.color = MenuUIHelpers.GoldAccent;
+            borderImg.raycastTarget = false;
+
+            GameObject bgGo = new GameObject("Bg", typeof(RectTransform), typeof(Image));
+            bgGo.transform.SetParent(borderGo.transform, false);
+            RectTransform brt = bgGo.GetComponent<RectTransform>();
+            brt.anchorMin = Vector2.zero;
+            brt.anchorMax = Vector2.one;
+            brt.offsetMin = new Vector2(2.5f, 2.5f);
+            brt.offsetMax = new Vector2(-2.5f, -2.5f);
+            Image bgImg = bgGo.GetComponent<Image>();
+            bgImg.color = new Color(0.05f, 0.07f, 0.13f, 0.92f);
+            bgImg.raycastTarget = false;
+
+            // Número da tecla em destaque no canto superior esquerdo
+            TMP_Text keyTxt = MenuUIHelpers.CreateLabel(bgGo.transform, keyIndex.ToString(), 15f, Color.white,
+                TextAlignmentOptions.TopLeft, FontStyles.Bold, 20f);
+            RectTransform krt = keyTxt.GetComponent<RectTransform>();
+            krt.anchorMin = new Vector2(0f, 0.72f);
+            krt.anchorMax = new Vector2(0.36f, 1f);
+            krt.offsetMin = new Vector2(6f, 0f);
+            krt.offsetMax = new Vector2(0f, -3f);
+            keyTxt.raycastTarget = false;
+
+            // Ícone geométrico procedural limpo (64x64)
+            GameObject iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            iconGo.transform.SetParent(bgGo.transform, false);
+            RectTransform icrt = iconGo.GetComponent<RectTransform>();
+            icrt.anchorMin = new Vector2(0.5f, 0.67f);
+            icrt.anchorMax = new Vector2(0.5f, 0.67f);
+            icrt.sizeDelta = new Vector2(30f, 30f);
+            Image iconImg = iconGo.GetComponent<Image>();
+            iconImg.sprite = GrimoireIconGenerator.GetIcon(GrimoireIconId.Ignis);
+            iconImg.color = Color.white;
+            iconImg.raycastTarget = false;
+
+            // Nome curto em destaque (ex: IGNIS)
+            TMP_Text titleTxt = MenuUIHelpers.CreateLabel(bgGo.transform, "IGNIS", 14.5f, Color.white,
+                TextAlignmentOptions.Center, FontStyles.Bold, 20f);
+            RectTransform trt = titleTxt.GetComponent<RectTransform>();
+            trt.anchorMin = new Vector2(0f, 0.24f);
+            trt.anchorMax = new Vector2(1f, 0.50f);
+            trt.offsetMin = new Vector2(4f, 0f);
+            trt.offsetMax = new Vector2(-4f, 0f);
+            titleTxt.raycastTarget = false;
+
+            // Tag de 1 palavra embaixo (ex: Queima)
+            TMP_Text tagTxt = MenuUIHelpers.CreateLabel(bgGo.transform, "Queima", 11.5f, new Color(0.75f, 0.85f, 0.95f, 0.90f),
+                TextAlignmentOptions.Center, FontStyles.Normal, 16f);
+            RectTransform tgrt = tagTxt.GetComponent<RectTransform>();
+            tgrt.anchorMin = new Vector2(0f, 0.04f);
+            tgrt.anchorMax = new Vector2(1f, 0.26f);
+            tgrt.offsetMin = new Vector2(4f, 0f);
+            tgrt.offsetMax = new Vector2(-4f, 0f);
+            tagTxt.raycastTarget = false;
+
+            return new OptionCardView
+            {
+                Root = borderGo,
+                Rect = rt,
+                BorderImage = borderImg,
+                BgImage = bgImg,
+                IconImage = iconImg,
+                KeyText = keyTxt,
+                TitleText = titleTxt,
+                TagText = tagTxt,
+                BaseBorderColor = MenuUIHelpers.GoldAccent
+            };
+        }
+
+        private void UpdateBarAnimations()
+        {
+            float dt = Time.unscaledDeltaTime;
+
+            // Slide + Fade suave da barra inferior
+            if (_barCanvasGroup != null && _barRootRt != null)
+            {
+                float target = _isOpen ? 1f : 0f;
+                _openAnim = Mathf.MoveTowards(_openAnim, target, dt * 8.5f);
+                _barCanvasGroup.alpha = _openAnim;
+                float slideY = Mathf.Lerp(-36f, 0f, _openAnim);
+                _barRootRt.anchoredPosition = new Vector2(0f, slideY);
+                if (!_isOpen && _openAnim <= 0.01f && _overlayPanel != null && _overlayPanel.activeSelf)
+                {
+                    _overlayPanel.SetActive(false);
+                }
+            }
+
+            // Animação de pulse (1.0 -> 1.15 -> 1.0 em ~0.12s) + flash na borda dos cards
+            if (_optionCards != null)
+            {
+                for (int i = 0; i < _optionCards.Length; i++)
+                {
+                    OptionCardView c = _optionCards[i];
+                    if (c == null || c.PulseTimer <= 0f) continue;
+                    c.PulseTimer = Mathf.Max(0f, c.PulseTimer - dt);
+                    float norm = c.PulseTimer / 0.12f;
+                    float scale = 1f + Mathf.Sin(norm * Mathf.PI) * 0.15f;
+                    c.Rect.localScale = Vector3.one * scale;
+                    c.BorderImage.color = Color.Lerp(c.BaseBorderColor, Color.white, norm * 0.85f);
+                    if (c.PulseTimer <= 0f)
+                    {
+                        c.Rect.localScale = Vector3.one;
+                        c.BorderImage.color = c.BaseBorderColor;
+                    }
+                }
+            }
+
+            // Pop dos slots de montagem ativa
+            if (_assemblySlots != null)
+            {
+                for (int i = 0; i < _assemblySlots.Length; i++)
+                {
+                    AssemblySlotView s = _assemblySlots[i];
+                    if (s == null || s.PopTimer <= 0f) continue;
+                    s.PopTimer = Mathf.Max(0f, s.PopTimer - dt);
+                    float norm = s.PopTimer / 0.16f;
+                    s.Rect.localScale = Vector3.one * (1f + Mathf.Sin(norm * Mathf.PI) * 0.16f);
+                    if (s.PopTimer <= 0f) s.Rect.localScale = Vector3.one;
+                }
+            }
+
+            // Tremor do indicador de MP quando tentar conjurar sem mana
+            if (_manaShakeTimer > 0f && _manaPillRt != null)
+            {
+                _manaShakeTimer = Mathf.Max(0f, _manaShakeTimer - dt);
+                float offsetX = _manaShakeTimer > 0f ? Mathf.Sin(Time.unscaledTime * 75f) * 7f : 0f;
+                _manaPillRt.anchoredPosition = _manaPillBasePos + new Vector2(offsetX, 0f);
+            }
+
+            // Atualiza cor de MP em tempo real enquanto aberto (caso a mana regenere!)
+            if (_isOpen && !_isDictionaryTab)
+            {
+                UpdateManaAndCooldownDisplay();
+            }
+        }
+
+        private void TriggerCardClickJuice(int cardIndex, int assemblySlotToPop)
+        {
+            if (_optionCards != null && cardIndex >= 0 && cardIndex < _optionCards.Length && _optionCards[cardIndex] != null)
+            {
+                _optionCards[cardIndex].PulseTimer = 0.12f;
+            }
+            if (_assemblySlots != null && assemblySlotToPop >= 0 && assemblySlotToPop < _assemblySlots.Length && _assemblySlots[assemblySlotToPop] != null)
+            {
+                _assemblySlots[assemblySlotToPop].PopTimer = 0.16f;
+            }
+            PlayRunicClick();
+        }
+
+        private void PlayRunicClick(float pitchOverride = -1f)
+        {
+            if (_uiAudioSource == null)
+            {
+                _uiAudioSource = gameObject.AddComponent<AudioSource>();
+                _uiAudioSource.spatialBlend = 0f;
+                _uiAudioSource.playOnAwake = false;
+            }
+            AudioClip clip = GetRunicClickClip();
+            if (clip == null) return;
+            _uiAudioSource.pitch = pitchOverride > 0f ? pitchOverride : UnityEngine.Random.Range(0.95f, 1.08f);
+            _uiAudioSource.PlayOneShot(clip, 0.72f);
+        }
+
+        private static AudioClip GetRunicClickClip()
+        {
+            if (_runicClickClip != null) return _runicClickClip;
+            const int sr = 44100;
+            const float dur = 0.055f;
+            int len = Mathf.RoundToInt(sr * dur);
+            float[] data = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)sr;
+                float env = Mathf.Exp(-t * 68f);
+                float tone = Mathf.Sin(2f * Mathf.PI * 1180f * t) * 0.50f + Mathf.Sin(2f * Mathf.PI * 1760f * t) * 0.35f;
+                data[i] = Mathf.Clamp(tone * env, -1f, 1f);
+            }
+            _runicClickClip = AudioClip.Create("GrimoireRunicClick", len, 1, sr, false);
+            _runicClickClip.SetData(data, 0);
+            return _runicClickClip;
+        }
+
+        private static void EnsureProceduralIconSprites()
+        {
+            if (_diamondIconSprite != null) return;
+            _diamondIconSprite = CreateShapeSprite(0);
+            _circleIconSprite = CreateShapeSprite(1);
+            _ringIconSprite = CreateShapeSprite(2);
+        }
+
+        private static Sprite CreateShapeSprite(int kind)
+        {
+            const int size = 48;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x - half + 0.5f) / (half - 3f);
+                    float ny = (y - half + 0.5f) / (half - 3f);
+                    float a = 0f;
+                    if (kind == 0) // Losango rúnico
+                    {
+                        float d = Mathf.Abs(nx) + Mathf.Abs(ny);
+                        a = Mathf.Clamp01((1.0f - d) * 6f);
+                    }
+                    else if (kind == 1) // Orbe preenchido
+                    {
+                        float d = Mathf.Sqrt(nx * nx + ny * ny);
+                        a = Mathf.Clamp01((0.92f - d) * 7f);
+                    }
+                    else // Anel arcano
+                    {
+                        float d = Mathf.Sqrt(nx * nx + ny * ny);
+                        float ring = Mathf.Abs(d - 0.72f);
+                        a = Mathf.Clamp01((0.20f - ring) * 8f);
+                    }
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
+
+        public static Color GetElementHudColor(MagicElement elem)
+        {
+            switch (elem)
+            {
+                case MagicElement.Aqua:   return new Color(0.00f, 0.831f, 1.00f, 1f); // #00D4FF
+                case MagicElement.Ignis:  return new Color(1.00f, 0.353f, 0.122f, 1f); // #FF5A1F
+                case MagicElement.Terra:  return new Color(0.761f, 0.522f, 0.220f, 1f); // #C28538
+                case MagicElement.Ventus: return new Color(0.659f, 1.00f, 0.941f, 1f); // #A8FFF0
+                case MagicElement.Lux:    return new Color(1.00f, 0.843f, 0.00f, 1f); // #FFD700
+                case MagicElement.Umbra:  return new Color(0.541f, 0.169f, 0.886f, 1f); // #8A2BE2
+                case MagicElement.Gravis: return new Color(0.294f, 0.212f, 1.00f, 1f); // #4B36FF
+                default:                  return MenuUIHelpers.GoldAccent;
+            }
+        }
+
+        private float GetLocalPlayerCurrentMana()
+        {
+            NetworkMagePlayer local = NetworkMagePlayer.LocalPlayer;
+            if (local == null) return 999f;
+            NetworkCombatant nc = local.GetComponent<NetworkCombatant>();
+            if (nc != null && nc.Object != null && nc.Object.IsValid) return nc.CurrentMP;
+            ManaComponent mc = local.GetComponent<ManaComponent>();
+            if (mc != null) return mc.CurrentMana;
+            return 999f;
+        }
+
+        private bool HasEnoughManaForCurrentDraft()
+        {
+            ResolvedElementProfile prof = ElementalFusionResolver.Resolve(_draft);
+            return GetLocalPlayerCurrentMana() >= prof.ManaCost;
+        }
+
+        private void UpdateManaAndCooldownDisplay()
+        {
+            if (_manaCdText == null) return;
+            ResolvedElementProfile prof = ElementalFusionResolver.Resolve(_draft);
+            float cd = NetworkSpellCaster.ComputeCastCooldown(_draft);
+            int mpCost = Mathf.CeilToInt(prof.ManaCost);
+            bool enoughMana = GetLocalPlayerCurrentMana() >= prof.ManaCost;
+
+            string mpHex = enoughMana ? "#48E5FF" : "#FF3B3B";
+            _manaCdText.text = $"<color={mpHex}>{mpCost} MP</color>  <color=#B0C4DE>| {cd:0.0}s</color>";
+            if (_cardsCanvasGroup != null)
+            {
+                _cardsCanvasGroup.alpha = enoughMana ? 1.0f : 0.68f;
+            }
         }
 
         private void RefreshOverlayText()
         {
-            if (_headerStepText == null) return;
+            if (_optionCards == null || _assemblySlots == null) return;
 
             if (_isDictionaryTab)
             {
-                IReadOnlyList<SpellDictionaryEntry> entries = SpellDictionary.Shared.GetAllEntries();
-                _headerStepText.text = $"DICIONARIO PESSOAL  |  {entries.Count} MAGIA(S) SALVA(S)";
-                _pageTitleText.text = _dictionaryDeleteMode ? "APAGAR MAGIA (ESCOLHA 1-7)" : "MAGIAS SALVAS (VOZ / ATALHO)";
-                _summaryLineText.text = _dictionaryDeleteMode
-                    ? "MODO APAGAR ATIVO: pressione [1-7] para remover ou [X] para cancelar"
-                    : "Pressione [1-7] para conjurar  |  [X] Apagar  |  [Tab] Voltar ao Grimorio";
-                _summaryLineText.color = _dictionaryDeleteMode ? new Color(1f, 0.42f, 0.42f) : MenuUIHelpers.CyanBorder;
-
-                if (entries.Count == 0)
-                {
-                    _optionsBodyText.text = "<color=#A8C4E0>Nenhuma magia salva ainda.\n\nConjure uma magia pelo Grimorio ou Voz e pressione [N] nos 5s seguintes para dar um nome!</color>";
-                }
-                else
-                {
-                    StringBuilder sb = new StringBuilder();
-                    int limit = Mathf.Min(7, entries.Count);
-                    for (int i = 0; i < limit; i++)
-                    {
-                        SpellDictionaryEntry e = entries[i];
-                        MagicCircleData p = e.blueprint.PrimaryCircle;
-                        ResolvedElementProfile ep = ElementalFusionResolver.Resolve(e.blueprint);
-                        string numCol = _dictionaryDeleteMode ? "#FF5555" : "#E6B85C";
-                        sb.AppendLine($"<color={numCol}>[{i + 1}]</color> <b>{e.customName}</b>  <color=#A8C4E0>({ep.DialectWord} | {p.shape} | {p.trajectory} | {p.effectMode})</color>");
-                    }
-                    _optionsBodyText.text = sb.ToString().TrimEnd();
-                }
+                RefreshDictionaryCards();
                 return;
             }
 
             ResolvedElementProfile prof = ElementalFusionResolver.Resolve(_draft);
             MagicCircleData activeCircle = GetActiveCircle();
-            bool fusionShortcut = IsCurrentCircleFusionLinked();
-            (int displayStep, int displayTotal) = GetContextualPageProgress(activeCircle.shape, _currentPage, fusionShortcut);
-            float cd = NetworkSpellCaster.ComputeCastCooldown(_draft);
-            _headerStepText.text = $"CIRCULO {_currentCircleIndex + 1}/{SpellBlueprint.MaxCircles}  |  PAGINA {displayStep}/{displayTotal}";
+            Color elemColor = GetElementHudColor(activeCircle.element);
 
-            if (_currentCircleIndex > 0)
+            _circleStepBadge.text = $"C{_currentCircleIndex + 1}/{SpellBlueprint.MaxCircles}";
+
+            // Atualiza os 3 Slots de Conjuração Ativa (Elemento -> Forma -> Modus)
+            bool hasElem = _currentPage > 1 || _currentCircleIndex > 0;
+            bool hasForm = _currentPage > 2 || IsCurrentCircleFusionLinked();
+            bool hasModus = _currentPage > 3 || IsCurrentCircleFusionLinked();
+
+            string elemDisplay = hasElem
+                ? (prof.IsFusion ? prof.DialectWord.ToUpperInvariant() : activeCircle.element.ToString().ToUpperInvariant())
+                : "...";
+            string formDisplay = hasForm
+                ? (_isFluxFormSelected ? "FLUX" : activeCircle.shape.ToString().ToUpperInvariant())
+                : "...";
+            string modusDisplay = hasModus
+                ? GetShortModusLabel(activeCircle)
+                : "...";
+
+            SetAssemblySlotState(_assemblySlots[0], elemDisplay, hasElem, _currentPage == 1, elemColor,
+                hasElem ? GrimoireIconGenerator.FromElement(activeCircle.element) : GrimoireIconId.None);
+            SetAssemblySlotState(_assemblySlots[1], formDisplay, hasForm, _currentPage == 2, elemColor,
+                hasForm ? GetFormIconId(activeCircle) : GrimoireIconId.None);
+            SetAssemblySlotState(_assemblySlots[2], modusDisplay, hasModus, _currentPage == 3, elemColor,
+                hasModus ? GetModusIconId(activeCircle) : GrimoireIconId.None);
+
+            UpdateManaAndCooldownDisplay();
+
+            List<CardDescriptor> cards = BuildCardsForCurrentPage(activeCircle, elemColor);
+            ApplyCardsToBar(cards);
+
+            _footerHintText.text = "[1-7] Escolher  |  [Tab] Dicionario  |  [Backspace] Voltar  |  [G] Fechar";
+        }
+
+        private static void SetAssemblySlotState(AssemblySlotView slot, string valueText, bool filled, bool isCurrentStep, Color accent, GrimoireIconId iconId = GrimoireIconId.None)
+        {
+            if (slot == null) return;
+            slot.ValueText.text = valueText;
+            if (slot.IconImage != null)
             {
-                string fusionInfo = prof.IsFusion ? $"* FUSAO: {prof.DialectWord} ({prof.DisplayName})" : $"Base: {prof.DialectWord}";
-                _summaryLineText.text = $"{fusionInfo}  |  Custo: {Mathf.CeilToInt(prof.ManaCost)} MP  |  CD: {cd:0.00}s";
-                _summaryLineText.color = prof.PrimaryColor;
+                Sprite sp = iconId != GrimoireIconId.None ? GrimoireIconGenerator.GetIcon(iconId) : null;
+                slot.IconImage.enabled = sp != null;
+                slot.IconImage.sprite = sp;
+                slot.IconImage.color = isCurrentStep ? Color.white : accent;
+            }
+            if (isCurrentStep)
+            {
+                slot.BorderImage.color = Color.white;
+                slot.BgImage.color = new Color(accent.r * 0.22f, accent.g * 0.22f, accent.b * 0.22f, 0.94f);
+                slot.ValueText.color = Color.white;
+            }
+            else if (filled)
+            {
+                slot.BorderImage.color = accent;
+                slot.BgImage.color = new Color(accent.r * 0.14f, accent.g * 0.14f, accent.b * 0.14f, 0.92f);
+                slot.ValueText.color = Color.Lerp(Color.white, accent, 0.35f);
             }
             else
             {
-                _summaryLineText.text = $"Moldando em tempo real  |  Custo: {Mathf.CeilToInt(prof.ManaCost)} MP  |  CD: {cd:0.00}s";
-                _summaryLineText.color = MenuUIHelpers.SoftText;
+                slot.BorderImage.color = new Color(0.28f, 0.34f, 0.46f, 0.70f);
+                slot.BgImage.color = new Color(0.04f, 0.06f, 0.11f, 0.85f);
+                slot.ValueText.color = new Color(0.50f, 0.58f, 0.68f, 0.70f);
             }
+        }
+
+        private string GetShortModusLabel(MagicCircleData c)
+        {
+            if (_isFluxFormSelected) return c.trajectory == SpellTrajectory.Spargo ? "SPARGO" : (c.trajectory == SpellTrajectory.Reverbero ? "REVERBERO" : c.location.ToString().ToUpperInvariant());
+            switch (c.shape)
+            {
+                case InvocationShape.Trias:
+                    if (c.effectMode == SpellEffectMode.Fragor) return "FRAGOR";
+                    if (c.effectMode == SpellEffectMode.Muta) return "MUTA";
+                    return c.trajectory.ToString().ToUpperInvariant();
+                case InvocationShape.Quadra:
+                    return c.location.ToString().ToUpperInvariant();
+                case InvocationShape.Penta:
+                    if (c.location == CastLocation.Cado) return "CADO";
+                    if (c.effectMode == SpellEffectMode.Pulsus) return "PULSUS";
+                    if (c.trajectory == SpellTrajectory.Sequor) return "SEQUOR";
+                    return "SURGO";
+                default:
+                    return c.effectMode.ToString().ToUpperInvariant();
+            }
+        }
+
+        private void RefreshDictionaryCards()
+        {
+            IReadOnlyList<SpellDictionaryEntry> entries = SpellDictionary.Shared.GetAllEntries();
+            _circleStepBadge.text = $"DIC ({entries.Count})";
+            SetAssemblySlotState(_assemblySlots[0], _dictionaryDeleteMode ? "APAGAR" : "SALVAS", true, false, _dictionaryDeleteMode ? new Color(1f, 0.25f, 0.25f) : MenuUIHelpers.CyanBorder);
+            SetAssemblySlotState(_assemblySlots[1], "[1-7]", true, false, MenuUIHelpers.GoldAccent);
+            SetAssemblySlotState(_assemblySlots[2], "[X] DEL", true, false, MenuUIHelpers.SoftText);
+
+            List<CardDescriptor> cards = new List<CardDescriptor>();
+            int limit = Mathf.Min(7, entries.Count);
+            for (int i = 0; i < limit; i++)
+            {
+                SpellDictionaryEntry e = entries[i];
+                ResolvedElementProfile ep = ElementalFusionResolver.Resolve(e.blueprint);
+                Color col = _dictionaryDeleteMode ? new Color(1f, 0.25f, 0.25f) : GetElementHudColor(e.blueprint.PrimaryCircle.element);
+                cards.Add(new CardDescriptor
+                {
+                    KeyNum = i + 1,
+                    Title = e.customName.ToUpperInvariant(),
+                    Tag = ep.DialectWord,
+                    AccentColor = col,
+                    IconId = GrimoireIconGenerator.FromElement(e.blueprint.PrimaryCircle.element)
+                });
+            }
+            ApplyCardsToBar(cards);
+            _footerHintText.text = _dictionaryDeleteMode
+                ? "MODO APAGAR: [1-7] Remover  |  [X] Cancelar  |  [Tab] Voltar"
+                : "[1-7] Conjurar Salva  |  [X] Apagar  |  [Tab] Voltar ao Grimorio";
+        }
+
+        private List<CardDescriptor> BuildCardsForCurrentPage(MagicCircleData activeCircle, Color elemColor)
+        {
+            List<CardDescriptor> list = new List<CardDescriptor>(7);
 
             switch (_currentPage)
             {
                 case 1:
-                    _pageTitleText.text = "1. ELEMENTUM (A MATERIA)";
-                    _optionsBodyText.text = BuildElementPageText();
+                {
+                    (MagicElement elem, string title, string tag)[] elems =
+                    {
+                        (MagicElement.Aqua,   "AQUA",   "Empurra"),
+                        (MagicElement.Ignis,  "IGNIS",  "Queima"),
+                        (MagicElement.Terra,  "TERRA",  "Solido"),
+                        (MagicElement.Ventus, "VENTUS", "Veloz"),
+                        (MagicElement.Lux,    "LUX",    "Corta"),
+                        (MagicElement.Umbra,  "UMBRA",  "Drena"),
+                        (MagicElement.Gravis, "GRAVIS", "Puxa")
+                    };
+                    MagicElement prevElem = IsCurrentCircleFusionLinked() ? _draft.circles[_currentCircleIndex - 1].element : MagicElement.None;
+                    for (int i = 0; i < elems.Length; i++)
+                    {
+                        string tag = elems[i].tag;
+                        if (prevElem != MagicElement.None)
+                        {
+                            if (prevElem == elems[i].elem) tag = "+Massa";
+                            else
+                            {
+                                ElementalFusion f = ElementalFusionResolver.ResolveFusion(prevElem, elems[i].elem);
+                                if (f != ElementalFusion.None) tag = ElementalFusionResolver.GetFusionProfile(f).DialectWord;
+                            }
+                        }
+                        list.Add(new CardDescriptor
+                        {
+                            KeyNum = i + 1,
+                            Title = elems[i].title,
+                            Tag = tag,
+                            AccentColor = GetElementHudColor(elems[i].elem),
+                            IconId = GrimoireIconGenerator.FromElement(elems[i].elem)
+                        });
+                    }
                     break;
+                }
+
                 case 2:
-                    _pageTitleText.text = $"2. FORMA ({activeCircle.element})";
-                    _optionsBodyText.text = BuildFormaPageText(activeCircle.element);
+                {
+                    (string title, string tag, GrimoireIconId icon)[] forms =
+                    {
+                        ("TRIAS",  "Projetil", GrimoireIconId.Trias),
+                        ("FLUX",   "Jorro",    GrimoireIconId.Flux),
+                        ("PENTA",  "Area",     GrimoireIconId.Penta),
+                        ("QUADRA", "Terreno",  GrimoireIconId.Quadra),
+                        ("ORBIS",  "Escudo",   GrimoireIconId.Orbis),
+                        ("SALTUS", "Dash",     GrimoireIconId.Saltus),
+                        ("CUSTOS", "Torre",    GrimoireIconId.Custos)
+                    };
+                    for (int i = 0; i < forms.Length; i++)
+                    {
+                        list.Add(new CardDescriptor
+                        {
+                            KeyNum = i + 1,
+                            Title = forms[i].title,
+                            Tag = forms[i].tag,
+                            AccentColor = elemColor,
+                            IconId = forms[i].icon
+                        });
+                    }
                     break;
+                }
+
                 case 3:
-                    _pageTitleText.text = BuildModusTitleText(activeCircle);
-                    _optionsBodyText.text = BuildModusBodyText(activeCircle);
+                {
+                    BuildModusCards(activeCircle, elemColor, list);
                     break;
+                }
+
                 case 4:
-                    _pageTitleText.text = $"{displayStep}. SIGILLUM (SELAR OU CONECTAR)";
-                    _optionsBodyText.text = BuildSealPageText(prof);
+                {
+                    list.Add(new CardDescriptor { KeyNum = 1, Title = "CLAVIS", Tag = "Disparar",  AccentColor = new Color(0.26f, 0.96f, 0.61f), IconId = GrimoireIconId.Clavis });
+                    list.Add(new CardDescriptor { KeyNum = 2, Title = "PORTA",  Tag = "Armadilha", AccentColor = new Color(1.00f, 0.84f, 0.24f), IconId = GrimoireIconId.Porta });
+                    if (_draft.circles.Count < SpellBlueprint.MaxCircles)
+                    {
+                        list.Add(new CardDescriptor { KeyNum = 3, Title = "FUSAO",   Tag = "Fundir",  AccentColor = new Color(0.00f, 0.83f, 1.00f), IconId = GrimoireIconId.Fusao });
+                        list.Add(new CardDescriptor { KeyNum = 4, Title = "GATILHO", Tag = "Impacto", AccentColor = new Color(1.00f, 0.55f, 0.18f), IconId = GrimoireIconId.Gatilho });
+                        list.Add(new CardDescriptor { KeyNum = 5, Title = "HOST",    Tag = "Moldar",  AccentColor = new Color(0.71f, 0.48f, 1.00f), IconId = GrimoireIconId.Host });
+                    }
                     break;
-            }
-        }
-
-        private static string BuildFormaPageText(MagicElement elem)
-        {
-            string fluxHint;
-            switch (elem)
-            {
-                case MagicElement.Ignis:  fluxHint = "Lanca-Chamas em Cone + Incendeia"; break;
-                case MagicElement.Aqua:   fluxHint = "Jato d'Agua Parabolico + Encharca"; break;
-                case MagicElement.Terra:  fluxHint = "Trilha Sismica + Espinhos no Chao"; break;
-                case MagicElement.Ventus: fluxHint = "Vendaval / Propulsor de Voo"; break;
-                case MagicElement.Lux:    fluxHint = "Laser Concentrado + Reflete em Gelo"; break;
-                case MagicElement.Umbra:  fluxHint = "Vinculo Sombrio (Drena HP/MP + Cega)"; break;
-                case MagicElement.Gravis: fluxHint = "Telecinese / Levita Blocos do Mapa"; break;
-                default:                  fluxHint = "Canalizacao Elemental Continua"; break;
+                }
             }
 
-            return
-                "<color=#E6B85C>[1]</color> <b>Trias</b>   <color=#A8C4E0>(Projetil / Arremesso)</color>\n" +
-                $"<color=#E6B85C>[2]</color> <b>Flux</b>    <color=#38E8FF>({fluxHint})</color>\n" +
-                "<color=#E6B85C>[3]</color> <b>Penta</b>   <color=#A8C4E0>(Dominio / Area / Meteoro)</color>\n" +
-                "<color=#E6B85C>[4]</color> <b>Quadra</b>  <color=#A8C4E0>(Moldar Terreno - Muro/Ponte/Pilar)</color>\n" +
-                "<color=#E6B85C>[5]</color> <b>Orbis</b>   <color=#A8C4E0>(Aura / Escudo Pessoal)</color>\n" +
-                "<color=#E6B85C>[6]</color> <b>Saltus</b>  <color=#A8C4E0>(Mobilidade - Blink/Dash/Salto)</color>\n" +
-                "<color=#E6B85C>[7]</color> <b>Custos</b>  <color=#A8C4E0>(Sentinela / Invocacao Autonoma)</color>";
+            return list;
         }
 
-        private string BuildModusTitleText(MagicCircleData c)
+        private GrimoireIconId GetFormIconId(MagicCircleData c)
         {
-            if (_isFluxFormSelected) return $"3. MODUS — FLUX ({c.element})";
+            if (_isFluxFormSelected) return GrimoireIconId.Flux;
             switch (c.shape)
             {
-                case InvocationShape.Trias:  return $"3. MODUS — TRIAS ({c.element})";
-                case InvocationShape.Quadra: return $"3. MOLDAR TERRENO — QUADRA ({c.element})";
-                case InvocationShape.Penta:  return $"3. MODUS — PENTA ({c.element})";
-                case InvocationShape.Orbis:  return $"3. MODUS — ORBIS ({c.element})";
-                case InvocationShape.Saltus: return $"3. MODUS — SALTUS ({c.element})";
-                case InvocationShape.Custos: return $"3. MODUS — CUSTOS ({c.element})";
-                default:                     return "3. MODUS";
+                case InvocationShape.Trias:  return GrimoireIconId.Trias;
+                case InvocationShape.Penta:  return GrimoireIconId.Penta;
+                case InvocationShape.Quadra: return GrimoireIconId.Quadra;
+                case InvocationShape.Orbis:  return GrimoireIconId.Orbis;
+                case InvocationShape.Saltus: return GrimoireIconId.Saltus;
+                case InvocationShape.Custos: return GrimoireIconId.Custos;
+                default:                     return GrimoireIconId.Trias;
             }
         }
 
-        private string BuildModusBodyText(MagicCircleData c)
+        private GrimoireIconId GetModusIconId(MagicCircleData c)
         {
             if (_isFluxFormSelected)
             {
-                return
-                    "<color=#E6B85C>[1]</color> <b>Locus</b>     <color=#A8C4E0>(Da Varinha — Controle livre na mira)</color>\n" +
-                    "<color=#E6B85C>[2]</color> <b>Spargo</b>    <color=#A8C4E0>(Amplo — Cone / Tridente largo)</color>\n" +
-                    "<color=#E6B85C>[3]</color> <b>Circum</b>    <color=#A8C4E0>(Pinca Lateral — 2 Portais cruzando)</color>\n" +
-                    "<color=#E6B85C>[4]</color> <b>Reverbero</b> <color=#A8C4E0>(Refletivo — Rebate em paredes/gelo)</color>";
+                if (c.trajectory == SpellTrajectory.Spargo) return GrimoireIconId.Spargo;
+                if (c.location == CastLocation.Circum) return GrimoireIconId.Circum;
+                if (c.trajectory == SpellTrajectory.Reverbero) return GrimoireIconId.Revers;
+                return GrimoireIconId.Locus;
             }
-
-            switch (c.shape)
-            {
-                case InvocationShape.Trias:
-                    return
-                        "<color=#E6B85C>[1]</color> <b>Vor</b>       <color=#A8C4E0>(Rapido / Rajada)</color>     <color=#E6B85C>[5]</color> <b>Reverbero</b> <color=#A8C4E0>(Ricochete 3x)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Fragor</b>    <color=#A8C4E0>(Pesado / Cratera)</color>   <color=#E6B85C>[6]</color> <b>Redeo</b>     <color=#A8C4E0>(Bumerangue)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Spargo</b>    <color=#A8C4E0>(Leque 3x)</color>           <color=#E6B85C>[7]</color> <b>Muta</b>      <color=#A8C4E0>(Bomba Adesiva)</color>\n" +
-                        "<color=#E6B85C>[4]</color> <b>Sequor</b>    <color=#A8C4E0>(Teleguiado)</color>";
-
-                case InvocationShape.Quadra:
-                    return
-                        "<color=#E6B85C>[1]</color> <b>Surgo</b>   <color=#A8C4E0>(Muralha defensiva a frente)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Pons</b>    <color=#38E8FF>(Ponte / Rampa inclinada na mira)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Columna</b> <color=#38E8FF>(Pilar Elevador sob os pes / alvo)</color>\n" +
-                        "<color=#E6B85C>[4]</color> <b>Locus</b>   <color=#A8C4E0>(Prisao / Cerco ao redor do alvo)</color>";
-
-                case InvocationShape.Penta:
-                    return
-                        "<color=#E6B85C>[1]</color> <b>Surgo</b>  <color=#A8C4E0>(Do Chao — Campo / Erupcao / Vortex)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Cado</b>   <color=#A8C4E0>(Do Ceu — Meteoro / Impacto +40% Dano)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Pulsus</b> <color=#A8C4E0>(Chuva / Ondas Ritmadas)</color>\n" +
-                        "<color=#E6B85C>[4]</color> <b>Sequor</b> <color=#A8C4E0>(Tempestade que persegue o inimigo)</color>";
-
-                case InvocationShape.Orbis:
-                    return
-                        "<color=#E6B85C>[1]</color> <b>Flux</b>   <color=#A8C4E0>(Campo Continuo — 5 a 6s)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Pulsus</b> <color=#A8C4E0>(3 Ondas Ritmadas + Deflexao)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Detona ao Expirar / Quebrar)</color>\n" +
-                        "<color=#E6B85C>[4]</color> <b>Muta</b>   <color=#A8C4E0>(Absorve 3s -> Mana + Retaliacao)</color>";
-
-                case InvocationShape.Saltus:
-                    return
-                        "<color=#E6B85C>[1]</color> <b>Flux</b>   <color=#A8C4E0>(Deslocamento Longo / Padrao)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Pulsus</b> <color=#A8C4E0>(Recuo / Pulso Tatico)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Chegada Explosiva + Cratera)</color>";
-
-                case InvocationShape.Custos:
-                    return
-                        "<color=#E6B85C>[1]</color> <b>Locus</b>  <color=#A8C4E0>(Na Mira — Sentinela Ofensiva)</color>\n" +
-                        "<color=#E6B85C>[2]</color> <b>Surgo</b>  <color=#A8C4E0>(Ao Meu Lado — Guarda-Costas)</color>\n" +
-                        "<color=#E6B85C>[3]</color> <b>Fragor</b> <color=#A8C4E0>(Sentinela Explosiva ao Expirar)</color>";
-
-                default:
-                    return string.Empty;
-            }
+            if (c.trajectory == SpellTrajectory.Spargo) return GrimoireIconId.Spargo;
+            if (c.trajectory == SpellTrajectory.Reverbero || c.trajectory == SpellTrajectory.Redeo) return GrimoireIconId.Revers;
+            if (c.location == CastLocation.Circum) return GrimoireIconId.Circum;
+            if (c.effectMode == SpellEffectMode.Fragor) return GrimoireIconId.Clavis;
+            if (c.effectMode == SpellEffectMode.Muta) return GrimoireIconId.Porta;
+            return GrimoireIconId.Locus;
         }
 
-        private string BuildElementPageText()
+        private void BuildModusCards(MagicCircleData c, Color elemColor, List<CardDescriptor> list)
         {
-            (MagicElement elem, string label, string hint)[] items =
+            (string title, string tag, GrimoireIconId icon)[] items;
+            if (_isFluxFormSelected)
             {
-                (MagicElement.Aqua, "Aqua", "Agua - Empurra"),
-                (MagicElement.Ignis, "Ignis", "Fogo - Queima"),
-                (MagicElement.Terra, "Terra", "Terra - Solido"),
-                (MagicElement.Ventus, "Ventus", "Vento - Veloz"),
-                (MagicElement.Lux, "Lux", "Luz - Feixe Rapido"),
-                (MagicElement.Umbra, "Umbra", "Trevas - Drena"),
-                (MagicElement.Gravis, "Gravis", "Gravidade - Puxa")
-            };
+                items = new[]
+                {
+                    ("LOCUS",  "Direto",  GrimoireIconId.Locus),
+                    ("SPARGO", "Cone",    GrimoireIconId.Spargo),
+                    ("CIRCUM", "Pinca",   GrimoireIconId.Circum),
+                    ("REVERS", "Reflexo", GrimoireIconId.Revers)
+                };
+            }
+            else
+            {
+                switch (c.shape)
+                {
+                    case InvocationShape.Trias:
+                        items = new[]
+                        {
+                            ("VOR",    "Rapido",    GrimoireIconId.Trias),
+                            ("FRAGOR", "Pesado",    GrimoireIconId.Clavis),
+                            ("SPARGO", "Cone",      GrimoireIconId.Spargo),
+                            ("SEQUOR", "Homing",    GrimoireIconId.Locus),
+                            ("REVERS", "Ricochete", GrimoireIconId.Revers),
+                            ("REDEO",  "Retorno",   GrimoireIconId.Revers),
+                            ("MUTA",   "Adesivo",   GrimoireIconId.Porta)
+                        };
+                        break;
+                    case InvocationShape.Quadra:
+                        items = new[]
+                        {
+                            ("SURGO",   "Muralha", GrimoireIconId.Quadra),
+                            ("PONS",    "Ponte",   GrimoireIconId.Flux),
+                            ("COLUMNA", "Pilar",   GrimoireIconId.Custos),
+                            ("LOCUS",   "Prisao",  GrimoireIconId.Circum)
+                        };
+                        break;
+                    case InvocationShape.Penta:
+                        items = new[]
+                        {
+                            ("SURGO",  "Chao",     GrimoireIconId.Quadra),
+                            ("CADO",   "Meteoro",  GrimoireIconId.Clavis),
+                            ("PULSUS", "Chuva",    GrimoireIconId.Spargo),
+                            ("SEQUOR", "Persegue", GrimoireIconId.Locus)
+                        };
+                        break;
+                    case InvocationShape.Orbis:
+                        items = new[]
+                        {
+                            ("FLUX",   "Continuo", GrimoireIconId.Orbis),
+                            ("PULSUS", "Ondas",    GrimoireIconId.Penta),
+                            ("FRAGOR", "Detona",   GrimoireIconId.Clavis),
+                            ("MUTA",   "Absorve",  GrimoireIconId.Circum)
+                        };
+                        break;
+                    case InvocationShape.Saltus:
+                        items = new[]
+                        {
+                            ("FLUX",   "Longo",    GrimoireIconId.Saltus),
+                            ("PULSUS", "Recuo",    GrimoireIconId.Revers),
+                            ("FRAGOR", "Explosao", GrimoireIconId.Clavis)
+                        };
+                        break;
+                    case InvocationShape.Custos:
+                        items = new[]
+                        {
+                            ("LOCUS",  "Ofensiva", GrimoireIconId.Locus),
+                            ("SURGO",  "Guarda",   GrimoireIconId.Orbis),
+                            ("FRAGOR", "Explode",  GrimoireIconId.Clavis)
+                        };
+                        break;
+                    default:
+                        items = Array.Empty<(string, string, GrimoireIconId)>();
+                        break;
+                }
+            }
 
-            MagicElement prevElem = IsCurrentCircleFusionLinked() ? _draft.circles[_currentCircleIndex - 1].element : MagicElement.None;
-            StringBuilder sb = new StringBuilder();
             for (int i = 0; i < items.Length; i++)
             {
-                string extra = $"<color=#A8C4E0>({items[i].hint})</color>";
-                if (prevElem != MagicElement.None)
+                list.Add(new CardDescriptor
                 {
-                    if (prevElem == items[i].elem)
-                    {
-                        extra = "<color=#42F59B>-> EMPILHAR MASSA (+Escala/+Dano)</color>";
-                    }
-                    else
-                    {
-                        ElementalFusion f = ElementalFusionResolver.ResolveFusion(prevElem, items[i].elem);
-                        if (f != ElementalFusion.None)
-                        {
-                            ResolvedElementProfile fp = ElementalFusionResolver.GetFusionProfile(f);
-                            extra = $"<color=#38E8FF>-> FUSAO RAPIDA: {fp.DialectWord.ToUpperInvariant()} ({fp.DisplayName})</color>";
-                        }
-                    }
-                }
-                sb.AppendLine($"<color=#E6B85C>[{i + 1}]</color> <b>{items[i].label}</b>  {extra}");
+                    KeyNum = i + 1,
+                    Title = items[i].title,
+                    Tag = items[i].tag,
+                    AccentColor = elemColor,
+                    IconId = items[i].icon
+                });
             }
-            return sb.ToString().TrimEnd();
         }
 
-        private string BuildSealPageText(ResolvedElementProfile prof)
+        private void ApplyCardsToBar(List<CardDescriptor> cards)
         {
-            StringBuilder sb = new StringBuilder();
-            string tag = prof.IsFusion ? $"<color=#38E8FF>* {prof.DialectWord} ({prof.DisplayName})</color>" : $"<b>{prof.DialectWord}</b>";
-            bool hasTrigger = (_draft.circles.Count >= 2 && _draft.GetLinkMode(0) == CircleCombineMode.OnHitTrigger) ||
-                              (_draft.circles.Count >= 3 && _draft.GetLinkMode(1) == CircleCombineMode.OnHitTrigger);
-            bool hasHost = (_draft.circles.Count >= 2 && _draft.GetLinkMode(0) == CircleCombineMode.Host) ||
-                           (_draft.circles.Count >= 3 && _draft.GetLinkMode(1) == CircleCombineMode.Host);
-            string modeTag = (hasHost ? " <color=#B57BFF>[HOSPEDEIRO]</color>" : string.Empty) +
-                             (hasTrigger ? " <color=#FF9933>[GATILHO]</color>" : string.Empty);
-            float cd = NetworkSpellCaster.ComputeCastCooldown(_draft);
-            sb.AppendLine($"Resumo: {tag}{modeTag} | {_draft.circles.Count}C | {Mathf.CeilToInt(prof.ManaCost)} MP | {cd:0.00}s CD");
-            for (int i = 0; i < _draft.circles.Count; i++)
+            for (int i = 0; i < _optionCards.Length; i++)
             {
-                MagicCircleData c = _draft.circles[i];
-                CircleCombineMode link = i > 0 ? _draft.GetLinkMode(i - 1) : CircleCombineMode.Fusion;
-                string prefix = i > 0
-                    ? (link == CircleCombineMode.OnHitTrigger ? $"  -> GATILHO C{i + 1}" : (link == CircleCombineMode.Host ? $"  -> HOST C{i + 1}" : $"  + FUSAO C{i + 1}"))
-                    : "C1";
-                if (c.shape == InvocationShape.Orbis || c.shape == InvocationShape.Saltus)
-                    sb.AppendLine($"<color=#A8C4E0>{prefix}: {c.element} | {c.shape} | {c.effectMode}</color>");
-                else if (c.shape == InvocationShape.Quadra || c.shape == InvocationShape.Custos)
-                    sb.AppendLine($"<color=#A8C4E0>{prefix}: {c.element} | {c.shape} ({(c.location == CastLocation.Surgo ? "Proximo" : "Na Mira")}) | {c.effectMode}</color>");
+                OptionCardView view = _optionCards[i];
+                if (i < cards.Count)
+                {
+                    CardDescriptor d = cards[i];
+                    view.Root.SetActive(true);
+                    view.BaseBorderColor = d.AccentColor;
+                    if (view.PulseTimer <= 0f) view.BorderImage.color = d.AccentColor;
+                    view.BgImage.color = new Color(
+                        0.04f + d.AccentColor.r * 0.14f,
+                        0.05f + d.AccentColor.g * 0.14f,
+                        0.09f + d.AccentColor.b * 0.14f,
+                        0.92f);
+                    view.IconImage.sprite = GrimoireIconGenerator.GetIcon(d.IconId);
+                    view.IconImage.color = d.AccentColor;
+                    view.KeyText.text = d.KeyNum.ToString();
+                    view.KeyText.color = Color.Lerp(Color.white, d.AccentColor, 0.35f);
+                    view.TitleText.text = d.Title;
+                    view.TagText.text = d.Tag;
+                }
                 else
-                    sb.AppendLine($"<color=#A8C4E0>{prefix}: {c.element} | {c.shape} | {c.trajectory} | {c.location} | {c.effectMode}</color>");
+                {
+                    view.Root.SetActive(false);
+                }
             }
-            sb.AppendLine();
-            sb.AppendLine("<color=#42F59B>[1]</color> <b>Selar e Disparar (Clavis)</b>");
-            sb.AppendLine("<color=#E6B85C>[2]</color> <b>Deixar Aberto (Porta - Armadilha)</b>");
-            if (_draft.circles.Count < SpellBlueprint.MaxCircles)
-            {
-                sb.AppendLine("<color=#38E8FF>[3]</color> <b>+ Circulo: Fusao Rapida / Empilhar</b>");
-                sb.AppendLine("<color=#FF9933>[4]</color> <b>+ Circulo: Gatilho (No Impacto)</b>");
-                sb.AppendLine("<color=#B57BFF>[5]</color> <b>+ Circulo: Hospedeiro (Molda/Dispara proximo)</b>");
-            }
-            return sb.ToString().TrimEnd();
         }
 
         private static int ReadPressedDigit1To10(Keyboard kb)

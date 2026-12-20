@@ -618,16 +618,17 @@ namespace MagicWorld.Magic.Execution
             Material sharedMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
 
             _telegraphRoot = new GameObject("PentaCadoTelegraph");
-            _telegraphRoot.transform.position = CurrentCenter + Vector3.up * 0.14f;
+            _telegraphRoot.transform.position = CurrentCenter + Vector3.up * 0.08f;
 
-            // Anel externo gigante no chão
-            CreateFlyweightRing(_telegraphRoot.transform, "OuterTelegraphRing", radius, 0.18f, sharedMat, fw.PrimaryColor, fw.HdrCoreColor);
-
-            // Anel interno que encolhe conforme carrega (1.35s)
-            GameObject chargeHolder = new GameObject("ChargeRingHolder");
-            chargeHolder.transform.SetParent(_telegraphRoot.transform, false);
-            _telegraphChargeRing = chargeHolder.transform;
-            CreateFlyweightRing(_telegraphChargeRing, "InnerChargeRing", radius * 0.88f, 0.14f, sharedMat, fw.SecondaryColor, fw.HdrOuterColor);
+            // Círculo mágico luminoso de 2 camadas (T_Circle_OuterRunes + T_Circle_InnerStar) na cor exata do elemento!
+            Color exactElemCol = LuminousAoECircleBuilder.ResolveExactElementColor(_profile, _circle.element);
+            LuminousAoECircleBuilder.CreateGroundMagicCircle(
+                _telegraphRoot.transform,
+                "LuminousCadoCircle",
+                radius,
+                exactElemCol,
+                out _telegraphChargeRing,
+                intensity: 2.8f);
 
             // Portal celeste gigante nas nuvens (y = impactPoint.y + 95f) voltado para baixo
             EnsureSkyPortalVisual(radius * 2.4f);

@@ -96,8 +96,7 @@ namespace MagicWorld.Networking
                 if ((bool)IsMatchEnded && !_lastEndedState)
                 {
                     _lastEndedState = true;
-                    SpellDictionary.Shared.Clear();
-                    OnMatchEndedEvent?.Invoke(WinnerName.ToString(), WinnerKills);
+                            OnMatchEndedEvent?.Invoke(WinnerName.ToString(), WinnerKills);
                 }
                 else if (!(bool)IsMatchEnded && _lastEndedState)
                 {
@@ -322,7 +321,6 @@ namespace MagicWorld.Networking
         private void RPC_NotifyMatchEnded(NetworkString<_32> winnerName, int winnerKills)
         {
             // Zera o livro de palavras local ao encerrar a partida!
-            SpellDictionary.Shared.Clear();
             OnScoreboardChanged?.Invoke();
             OnMatchEndedEvent?.Invoke(winnerName.ToString(), winnerKills);
         }
@@ -375,7 +373,6 @@ namespace MagicWorld.Networking
         private void RPC_NotifyMatchRestarted()
         {
             // Zera o livro de palavras local ao reiniciar a partida!
-            SpellDictionary.Shared.Clear();
 
             if (NetworkMagePlayer.LocalPlayer != null)
             {
@@ -472,7 +469,6 @@ namespace MagicWorld.Networking
         public static void ReturnToStartMenu()
         {
             // Zera o livro de palavras local ao voltar ao MainMenu!
-            SpellDictionary.Shared.Clear();
 
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
