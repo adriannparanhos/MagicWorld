@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Umbra
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 6
+  shellHdrColor: {r: 1.5249131, g: 0.14494579, b: 4.5631475, a: 1}
+  coreHdrColor: {r: 1.4908087, g: 0.8683074, b: 2, a: 1}
+  lightColor: {r: 0.60784316, g: 0.24705882, b: 1, a: 1}
+  scrollSpeed: -2.4
+  noiseScale: 12
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}

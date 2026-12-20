@@ -678,6 +678,7 @@ namespace MagicWorld.Magic.Execution
             // Terra = pedregulho pesado com gravidade real + quique; Ventus = lâmina ultrarrápida; Lux = dardo quase instantâneo!
             bool useHeavyGravity = circle.element == MagicElement.Terra && circle.trajectory != SpellTrajectory.Sequor && circle.trajectory != SpellTrajectory.Redeo;
             rb.useGravity = useHeavyGravity;
+            rb.freezeRotation = true;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
             float baseSpeed = isHeavy ? prof.BaseSpeed : prof.BaseSpeed * 1.35f;
@@ -690,6 +691,9 @@ namespace MagicWorld.Magic.Execution
 
             Vector3 launchVel = dir.normalized * baseSpeed;
             if (useHeavyGravity) launchVel += Vector3.up * 3.8f; // Arco balístico natural da pedra
+            Quaternion spawnRotation = ModularSpellVfxController.ComputeSafeLookRotation(launchVel);
+            proj.transform.rotation = spawnRotation;
+            rb.rotation = spawnRotation;
             rb.linearVelocity = launchVel;
 
             // Ignora colisão com todos os colliders do próprio conjurador para evitar auto-colisão no frame 0
@@ -1420,6 +1424,11 @@ namespace MagicWorld.Magic.Execution
             if (_impacted) return;
             _impacted = true;
             SpellClashSystem.UnregisterProjectile(this);
+            // Dissipação suave do chassi modular VFX_Chassis_Trias (mantém o Trail sumindo por 0.3s sem corte seco)
+            ModularSpellVfxController vfxCtrl = GetComponentInChildren<ModularSpellVfxController>();
+            if (vfxCtrl != null)
+                vfxCtrl.PlayImpactAndFade(clashPoint);
+
             Destroy(gameObject);
         }
 
@@ -1431,7 +1440,7 @@ namespace MagicWorld.Magic.Execution
             _axisDir = dir;
             _trajectory = SpellTrajectory.Vor;
             _rb.linearVelocity = dir * _speed;
-            transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+            AlignRotationToVelocity(dir);
             _powerLevel += Mathf.Max(1, powerBonus);
             _casterRef = newCasterRef;
             if (newOwner != null) _owner = newOwner;
@@ -1444,7 +1453,7 @@ namespace MagicWorld.Magic.Execution
             _axisDir = dir;
             _trajectory = SpellTrajectory.Vor;
             _rb.linearVelocity = dir * _speed;
-            transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+            AlignRotationToVelocity(dir);
             if (newOwner != null) _owner = newOwner;
         }
 
@@ -1455,7 +1464,7 @@ namespace MagicWorld.Magic.Execution
             _axisDir = dir;
             _trajectory = SpellTrajectory.Vor;
             _rb.linearVelocity = dir * _speed;
-            transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+            AlignRotationToVelocity(dir);
         }
 
         public void Initialize(
@@ -1490,6 +1499,7 @@ namespace MagicWorld.Magic.Execution
             _powerLevel = Mathf.Max(1, powerLevel);
             _rb = GetComponent<Rigidbody>();
             _initialScale = transform.localScale;
+            AlignRotationToVelocity(_rb != null && _rb.linearVelocity.sqrMagnitude > 0.001f ? _rb.linearVelocity : _axisDir);
             if (_profile != null && _profile.BaseElement == MagicElement.Terra && _trajectory != SpellTrajectory.Reverbero)
                 _terraBounceRemaining = 1; // Pedregulho de Terra quica 1x no chão antes de estilhaçar!
 
@@ -1550,6 +1560,22 @@ namespace MagicWorld.Magic.Execution
                     StepRedeo(dt);
                     break;
             }
+
+            AlignRotationToVelocity(_rb.linearVelocity);
+        }
+
+        private void LateUpdate()
+        {
+            if (_impacted || _mutaStuck || _rb == null) return;
+            AlignRotationToVelocity(_rb.linearVelocity);
+        }
+
+        private void AlignRotationToVelocity(Vector3 velocity)
+        {
+            if (velocity.sqrMagnitude <= 0.001f) return;
+            Quaternion targetRot = ModularSpellVfxController.ComputeSafeLookRotation(velocity);
+            transform.rotation = targetRot;
+            if (_rb != null) _rb.rotation = targetRot;
         }
 
         private void StepRedeo(float dt)
@@ -1571,12 +1597,14 @@ namespace MagicWorld.Magic.Execution
                 {
                     _impacted = true;
                     SpellClashSystem.UnregisterProjectile(this);
+                    ModularSpellVfxController redeoVfx = GetComponentInChildren<ModularSpellVfxController>();
+                    if (redeoVfx != null) redeoVfx.PlayImpactAndFade(transform.position);
                     Destroy(gameObject);
                     return;
                 }
                 Vector3 retDir = toOwner.normalized;
                 _rb.linearVelocity = retDir * (_speed * 1.15f);
-                transform.rotation = Quaternion.LookRotation(retDir, Vector3.up);
+                AlignRotationToVelocity(retDir);
             }
         }
 
@@ -1645,7 +1673,7 @@ namespace MagicWorld.Magic.Execution
                 Vector3 curDir = _rb.linearVelocity.sqrMagnitude > 0.01f ? _rb.linearVelocity.normalized : _axisDir;
                 Vector3 steered = Vector3.RotateTowards(curDir, desiredDir, 220f * Mathf.Deg2Rad * dt, 0f).normalized;
                 _rb.linearVelocity = steered * _speed;
-                transform.rotation = Quaternion.LookRotation(steered, Vector3.up);
+                AlignRotationToVelocity(steered);
             }
         }
 
@@ -1690,7 +1718,7 @@ namespace MagicWorld.Magic.Execution
             Vector3 reflected = Vector3.Reflect(incomingDir, hitNormal).normalized;
             transform.position = hitPoint + hitNormal * 0.28f;
             _rb.linearVelocity = reflected * _speed;
-            transform.rotation = Quaternion.LookRotation(reflected, Vector3.up);
+            AlignRotationToVelocity(reflected);
 
             SpellAudioLibrary.PlayImpact(_profile, hitPoint);
             ArcaneCombatUtils.SpawnBurst(hitPoint, 0.9f, _profile != null ? _profile.PrimaryColor : Color.cyan, null);
@@ -1822,6 +1850,11 @@ namespace MagicWorld.Magic.Execution
                 Debug.Log($"[ModularProjectileDriver] ON-HIT TRIGGER ativado em {pos}! Disparando {payloadToRun.PrimaryCircle.element} + {payloadToRun.PrimaryCircle.shape}");
                 _executor.DispatchTriggerPayloadAuthoritative(payloadToRun, _owner, pos, _axisDir, _shotSeed + 31, ModularSpellExecutor.SingleTriggerPowerScale);
             }
+
+            // Dissipação suave do chassi modular VFX_Chassis_Trias (mantém o Trail sumindo por 0.3s sem corte seco)
+            ModularSpellVfxController vfxCtrl = GetComponentInChildren<ModularSpellVfxController>();
+            if (vfxCtrl != null)
+                vfxCtrl.PlayImpactAndFade(pos);
 
             Destroy(gameObject);
         }

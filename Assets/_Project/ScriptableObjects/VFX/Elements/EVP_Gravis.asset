@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Gravis
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 7
+  shellHdrColor: {r: 0.42216066, g: 0.22133666, b: 6, a: 1}
+  coreHdrColor: {r: 1.0065725, g: 0.9117227, b: 2.1, a: 1}
+  lightColor: {r: 0.3529412, g: 0.27058825, b: 1, a: 1}
+  scrollSpeed: -2
+  noiseScale: 11
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}

@@ -126,13 +126,40 @@ namespace MagicWorld.Magic.Visuals
             ElementVisualStyle style = ElementVisualStyle.FromProfile(prof);
             GameObject root = new GameObject($"Trias_{circle.effectMode}_{prof.DialectWord}");
             root.transform.position = origin;
-            root.transform.rotation = Quaternion.LookRotation(dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.forward, Vector3.up);
+            root.transform.rotation = ModularSpellVfxController.ComputeSafeLookRotation(dir);
 
             SphereCollider col = root.AddComponent<SphereCollider>();
             col.isTrigger = true;
             col.radius = isHeavyFragor ? 0.50f : 0.28f;
 
             SpellVfxLibrary lib = SpellVfxLibrary.Load();
+
+            // Camada 2: Chassi Modular VFX_Chassis_Trias + ElementVisualProfile (MaterialPropertyBlock, zero material cloning)
+            GameObject triasChassis = lib != null ? lib.triasChassisPrefab : null;
+            ElementVisualDatabase visualDb = lib != null && lib.elementVisualDatabase != null
+                ? lib.elementVisualDatabase
+                : ElementVisualDatabase.Load();
+            if (triasChassis != null && visualDb != null)
+            {
+                MagicElement resolvedElement = (prof != null && prof.BaseElement != MagicElement.None)
+                    ? prof.BaseElement
+                    : (circle != null && circle.element != MagicElement.None ? circle.element : MagicElement.Ignis);
+                ElementVisualProfile elemVisualProfile = visualDb.GetProfile(resolvedElement);
+                if (elemVisualProfile != null)
+                {
+                    GameObject chassisInst = Object.Instantiate(triasChassis, root.transform, false);
+                    chassisInst.name = triasChassis.name;
+                    chassisInst.transform.localPosition = Vector3.zero;
+                    chassisInst.transform.localRotation = Quaternion.identity;
+                    chassisInst.transform.localScale = Vector3.one * (isHeavyFragor ? 1.35f : 1.0f);
+
+                    ModularSpellVfxController vfxController = chassisInst.GetComponent<ModularSpellVfxController>();
+                    if (vfxController == null) vfxController = chassisInst.AddComponent<ModularSpellVfxController>();
+                    vfxController.ApplyElement(elemVisualProfile);
+                    return root;
+                }
+            }
+
             Material modularMat = lib != null ? lib.modularSpellVfxMaterial : null;
             GameObject modularPrefab = lib != null ? lib.modularProjectileVfxPrefab : null;
             ElementVFXProfile modularProfile = lib != null ? lib.GetModularElementProfile(prof) : null;

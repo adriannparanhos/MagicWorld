@@ -346,6 +346,14 @@ namespace MagicWorld.Networking
             if (audioListener != null)
                 audioListener.enabled = false;
 
+            if (playerCamera != null)
+            {
+                var urpCamData = playerCamera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                if (urpCamData == null)
+                    urpCamData = playerCamera.gameObject.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                urpCamData.renderPostProcessing = true;
+            }
+
             if (spellSpawnPoint == null && playerCamera != null)
             {
                 GameObject sp = new GameObject("SpellSpawnPoint");
@@ -377,6 +385,10 @@ namespace MagicWorld.Networking
             {
                 playerCamera.enabled = true;
                 playerCamera.tag = "MainCamera";
+                var urpCamData = playerCamera.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                if (urpCamData == null)
+                    urpCamData = playerCamera.gameObject.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                urpCamData.renderPostProcessing = true;
                 SpellCameraFeedback camFb = playerCamera.GetComponent<SpellCameraFeedback>();
                 if (camFb == null) camFb = playerCamera.gameObject.AddComponent<SpellCameraFeedback>();
                 camFb.Initialize(playerCamera, _firstPersonStaffRoot != null ? _firstPersonStaffRoot.transform : null);

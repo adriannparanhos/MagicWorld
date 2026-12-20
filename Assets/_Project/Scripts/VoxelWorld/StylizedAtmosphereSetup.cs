@@ -159,6 +159,12 @@ namespace MagicWorld.VoxelWorld
                 globalVol.priority = 10f;
             }
 
+            if (globalVol.sharedProfile != null && globalVol.sharedProfile.name.IndexOf("AnimeVolume", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                ActiveGlobalVolume = globalVol;
+                return;
+            }
+
             if (globalVol.sharedProfile == null)
             {
                 globalVol.profile = ScriptableObject.CreateInstance<VolumeProfile>();

@@ -61,6 +61,10 @@ namespace MagicWorld.Magic.Visuals
         public GameObject modularMagicCirclePrefab;
         public List<ElementVfxProfileEntry> modularElementProfiles = new List<ElementVfxProfileEntry>();
 
+        [Header("Modular Spell Chassis (Camada 2 - VFX_Chassis_Trias)")]
+        public GameObject triasChassisPrefab;
+        public ElementVisualDatabase elementVisualDatabase;
+
         public ElementVfxSet defaultSet = new ElementVfxSet();
         public List<ElementVfxSet> baseElementSets = new List<ElementVfxSet>();
         public List<ElementVfxSet> fusionSets = new List<ElementVfxSet>();
