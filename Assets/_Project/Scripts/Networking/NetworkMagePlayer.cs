@@ -76,6 +76,7 @@ namespace MagicWorld.Networking
         [Networked] private TickTimer FreezeTimer { get; set; }
         [Networked] private TickTimer BlindTimer { get; set; }
         [Networked] private TickTimer StunTimer { get; set; }
+        [Networked] private TickTimer SilenceTimer { get; set; }
         [Networked] private int ChillStacksNet { get; set; }
         [Networked] private TickTimer KnockbackImmuneTimer { get; set; }
         [Networked] public NetworkBool IsStealthedNet { get; set; }
@@ -99,6 +100,7 @@ namespace MagicWorld.Networking
         private float _localFreezeUntil;
         private float _localBlindUntil;
         private float _localStunUntil;
+        private float _localSilenceUntil;
         private int _localChillStacks;
         private float _localChillDecayAt;
         private float _surfaceDpsAccum;
@@ -123,6 +125,10 @@ namespace MagicWorld.Networking
         public bool IsStunned => IsNetworkedActive
             ? !StunTimer.ExpiredOrNotRunning(Runner)
             : Time.time < _localStunUntil;
+
+        public bool IsSilenced => IsNetworkedActive
+            ? !SilenceTimer.ExpiredOrNotRunning(Runner)
+            : Time.time < _localSilenceUntil;
 
         public int CurrentChillStacks => IsNetworkedActive
             ? ChillStacksNet
@@ -212,10 +218,12 @@ namespace MagicWorld.Networking
         private Image _remoteHpFill;
         private GameObject _burnStatusVfx;
         private GameObject _stunStatusVfx;
+        private GameObject _silenceStatusVfx;
         private GameObject _wetStatusVfx;
         private GameObject _blindHeadVfx;
         private bool _lastBurningVisual;
         private bool _lastStunnedVisual;
+        private bool _lastSilencedVisual;
         private bool _lastWetVisual;
 
         private Vector3 _horizontalVel;
@@ -1311,6 +1319,69 @@ namespace MagicWorld.Networking
             }
         }
 
+        public void RequestApplySilence(float duration)
+        {
+            float clamped = Mathf.Clamp(duration, 0.25f, 4.0f);
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                {
+                    SilenceTimer = TickTimer.CreateFromSeconds(Runner, clamped);
+                    MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("SILENCIADO", new Color(0.78f, 0.38f, 1f));
+                }
+                else
+                    RPC_ApplySilence(clamped);
+            }
+            else
+            {
+                _localSilenceUntil = Mathf.Max(_localSilenceUntil, Time.time + clamped);
+                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("SILENCIADO", new Color(0.78f, 0.38f, 1f));
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ApplySilence(float duration)
+        {
+            if (!HasStateAuthority) return;
+            SilenceTimer = TickTimer.CreateFromSeconds(Runner, Mathf.Clamp(duration, 0.25f, 4.0f));
+            MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("SILENCIADO", new Color(0.78f, 0.38f, 1f));
+        }
+
+        public void RequestForceGroundFlight(float downwardImpulse = 22f)
+        {
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    ForceGroundFlightLocal(downwardImpulse);
+                else
+                    RPC_ForceGroundFlight(downwardImpulse);
+            }
+            else
+            {
+                ForceGroundFlightLocal(downwardImpulse);
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ForceGroundFlight(float downwardImpulse)
+        {
+            if (!HasStateAuthority) return;
+            ForceGroundFlightLocal(downwardImpulse);
+        }
+
+        private void ForceGroundFlightLocal(float downwardImpulse)
+        {
+            bool wasFlying = IsManualFlyingNet || (IsNetworkedActive && !FlightTimer.ExpiredOrNotRunning(Runner));
+            if (IsNetworkedActive && HasStateAuthority)
+            {
+                IsManualFlyingNet = false;
+                FlightTimer = TickTimer.None;
+            }
+            if (wasFlying && (!IsNetworkedActive || HasStateAuthority))
+                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("VOO INTERROMPIDO!", new Color(1.0f, 0.58f, 0.18f));
+            ApplyExternalPullLocal(Vector3.down * Mathf.Abs(downwardImpulse), isVentusKnockback: false);
+        }
+
         public void RequestApplyExternalPull(Vector3 pullVelocity, bool isVentusKnockback = false)
         {
             if (IsNetworkedActive)
@@ -1377,6 +1448,13 @@ namespace MagicWorld.Networking
                 SetStunStatusVisual(curStunned);
             }
 
+            bool curSilenced = IsSilenced;
+            if (_lastSilencedVisual != curSilenced)
+            {
+                _lastSilencedVisual = curSilenced;
+                SetSilenceStatusVisual(curSilenced);
+            }
+
             bool curWet = _combatant != null && _combatant.IsWet;
             if (_lastWetVisual != curWet)
             {
@@ -1386,6 +1464,9 @@ namespace MagicWorld.Networking
 
             if (_stunStatusVfx != null && _stunStatusVfx.activeSelf)
                 _stunStatusVfx.transform.Rotate(0f, 260f * Time.deltaTime, 0f, Space.Self);
+
+            if (_silenceStatusVfx != null && _silenceStatusVfx.activeSelf)
+                _silenceStatusVfx.transform.Rotate(0f, -210f * Time.deltaTime, 0f, Space.Self);
 
             // Atualiza barra de vida flutuante de outros jogadores em tempo real
             if (_remoteHpFill != null && _combatant != null && _combatant.MaxHP > 0.01f)
@@ -1416,6 +1497,34 @@ namespace MagicWorld.Networking
                     new Color(0.22f, 0.72f, 1.0f, 0.85f), speedMin: 0.2f, speedMax: 0.6f, grav: 0.75f, size: 0.16f);
             }
             if (_wetStatusVfx != null) _wetStatusVfx.SetActive(active);
+        }
+
+        private void SetSilenceStatusVisual(bool active)
+        {
+            if (active && _silenceStatusVfx == null)
+            {
+                _silenceStatusVfx = new GameObject("StatusVfx_SilenceSeal");
+                _silenceStatusVfx.transform.SetParent(transform, false);
+                _silenceStatusVfx.transform.localPosition = new Vector3(0f, 1.35f, 0f);
+
+                LineRenderer lr = _silenceStatusVfx.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.loop = true;
+                const int segs = 20;
+                lr.positionCount = segs;
+                lr.startWidth = 0.08f;
+                lr.endWidth = 0.08f;
+                lr.sharedMaterial = MagicWorld.Magic.Visuals.SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+                lr.startColor = new Color(0.68f, 0.18f, 1.0f, 0.95f);
+                lr.endColor = new Color(0.95f, 0.55f, 1.0f, 0.95f);
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                for (int i = 0; i < segs; i++)
+                {
+                    float a = (i / (float)segs) * Mathf.PI * 2f;
+                    lr.SetPosition(i, new Vector3(Mathf.Cos(a) * 0.72f, 0f, Mathf.Sin(a) * 0.72f));
+                }
+            }
+            if (_silenceStatusVfx != null) _silenceStatusVfx.SetActive(active);
         }
 
         private void SetStunStatusVisual(bool active)

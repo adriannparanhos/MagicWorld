@@ -1139,7 +1139,61 @@ namespace MagicWorld.Magic.UI
             List<CardDescriptor> cards = BuildCardsForCurrentPage(activeCircle, elemColor);
             ApplyCardsToBar(cards);
 
-            _footerHintText.text = "[1-7] Escolher  |  [Tab] Dicionario  |  [Backspace] Voltar  |  [G] Fechar";
+            string sigTag = GetFusionSignatureMicroTag(prof);
+            _footerHintText.text = string.IsNullOrEmpty(sigTag)
+                ? "[1-7] Escolher  |  [Tab] Dicionario  |  [Backspace] Voltar  |  [G] Fechar"
+                : $"<color=#FFD766>{sigTag}</color>   |   [1-7] Escolher  |  [Backspace] Voltar";
+        }
+
+        private static string GetFusionSignatureMicroTag(ResolvedElementProfile prof)
+        {
+            if (prof == null) return string.Empty;
+
+            if (prof.IsCataclysm)
+            {
+                switch (prof.Cataclysm)
+                {
+                    case TripleCataclysm.Cataclysmus: return "CATACLISMUS · Chuva de Meteoros de Magma";
+                    case TripleCataclysm.Aurora:      return "AURORA · Tempestade Glacial + 6 Raios";
+                    case TripleCataclysm.Supernova:   return "SUPERNOVA · Sol Colossal + 3 Ondas";
+                    case TripleCataclysm.Singularis:  return "SINGULARIS · Buraco Negro + Dispel";
+                    case TripleCataclysm.Miasma:      return "MIASMA · Pantano Acido + Derruba Voo";
+                    case TripleCataclysm.Monolith:    return "MONOLITH · Tornado de 8 Rochas + Stun";
+                }
+            }
+
+            if (!prof.IsFusion) return string.Empty;
+
+            string baseTag;
+            switch (prof.Fusion)
+            {
+                case ElementalFusion.Glacies: baseTag = "GLACIES · Congela e Desliza"; break;
+                case ElementalFusion.Nebula:  baseTag = "NEBULA · Nuvem de Vapor"; break;
+                case ElementalFusion.Lutum:   baseTag = "LUTUM · Lama + Derruba Voo"; break;
+                case ElementalFusion.Prisma:  baseTag = "PRISMA · Refrata 3 Raios"; break;
+                case ElementalFusion.Venenum: baseTag = "VENENUM · Corroi + Quebra Escudos"; break;
+                case ElementalFusion.Abyssus: baseTag = "ABYSSUS · Derruba Voo + Puxa"; break;
+                case ElementalFusion.Vulcan:  baseTag = "VULCAN · Magma + Poca de Lava"; break;
+                case ElementalFusion.Inferna: baseTag = "INFERNA · Explosao Ignea"; break;
+                case ElementalFusion.Solis:   baseTag = "SOLIS · Perfura + Pos-Explosao"; break;
+                case ElementalFusion.Cineris: baseTag = "CINERIS · Queima HP e Mana"; break;
+                case ElementalFusion.Stella:  baseTag = "STELLA · Pre-Puxao + Cratera"; break;
+                case ElementalFusion.Arena:   baseTag = "ARENA · Interrompe + Cega"; break;
+                case ElementalFusion.Crysta:  baseTag = "CRYSTA · Cristal Refletor"; break;
+                case ElementalFusion.Obside:  baseTag = "OBSIDE · Quebra Escudos + Estilhacos"; break;
+                case ElementalFusion.Seismos: baseTag = "SEISMOS · Stun + Derruba Voo"; break;
+                case ElementalFusion.Fulgur:  baseTag = "FULGUR · Raio Instantaneo"; break;
+                case ElementalFusion.Vacuus:  baseTag = "VACUUS · Silencia 1.5s + Puxa"; break;
+                case ElementalFusion.Vortex:  baseTag = "VORTEX · Tornado Espiral"; break;
+                case ElementalFusion.Eclipsa: baseTag = "ECLIPSA · Anula Magias"; break;
+                case ElementalFusion.Quasar:  baseTag = "QUASAR · Pulsos Ritmicos + Cega"; break;
+                case ElementalFusion.Nihil:   baseTag = "NIHIL · Buraco Negro Implosivo"; break;
+                default: baseTag = prof.DialectWord.ToUpperInvariant(); break;
+            }
+
+            if (prof.HasCatalyst)
+                return $"{baseTag} + [{prof.Catalyst}]";
+            return baseTag;
         }
 
         private static void SetAssemblySlotState(AssemblySlotView slot, string valueText, bool filled, bool isCurrentStep, Color accent, GrimoireIconId iconId = GrimoireIconId.None)

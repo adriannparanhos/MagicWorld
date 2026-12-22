@@ -13,10 +13,22 @@ MonoBehaviour:
   m_Name: EVP_Aqua
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
   elementType: 1
-  shellHdrColor: {r: 0, g: 3.2918742, b: 5, a: 1}
-  coreHdrColor: {r: 1.3448864, g: 1.911947, b: 2, a: 1}
+  fusionType: 0
+  shaderFamily: 2
+  surfaceBaseColor: {r: 0.05490196, g: 0.53333336, b: 0.83137256, a: 1}
+  surfaceShadowColor: {r: 0.023529412, g: 0.23529412, b: 0.43137255, a: 1}
+  surfaceAccentHdrColor: {r: 0.12717196, g: 1.7752953, b: 2.2, a: 1}
+  crackOrWobbleIntensity: 0.08
+  suppressPointLight: 0
+  shellHdrColor: {r: 0, g: 2.9626868, b: 4.5, a: 1}
+  coreHdrColor: {r: 1.2103977, g: 1.7207522, b: 1.8, a: 1}
   lightColor: {r: 0, g: 0.83137256, b: 1, a: 1}
-  scrollSpeed: -2.2
-  noiseScale: 8.5
+  scrollSpeed: -2.4
+  noiseScale: 6
   elementalParticlePrefab: {fileID: 0}
   impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 475129617247706141, guid: 8f7cba6b421ec0f4284d194caa7b094c, type: 3}
+  fastSpinSpeed: 420
+  counterSpinSpeed: 200
+  spawnPunchScale: {x: 0.42, y: 0.42, z: 1.55}
+  spawnPunchDuration: 0.08

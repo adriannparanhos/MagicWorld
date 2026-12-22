@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Lutum
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 3
+  fusionType: 3
+  shaderFamily: 2
+  surfaceBaseColor: {r: 0.2901961, g: 0.18039216, b: 0.08627451, a: 1}
+  surfaceShadowColor: {r: 0.12941177, g: 0.07058824, b: 0.02745098, a: 1}
+  surfaceAccentHdrColor: {r: 0.13232455, g: 0.056709025, b: 0.019097108, a: 1}
+  crackOrWobbleIntensity: 0.11
+  suppressPointLight: 1
+  shellHdrColor: {r: 0.0963208, g: 0.038080268, b: 0.011684727, a: 1}
+  coreHdrColor: {r: 0.23602565, g: 0.12458846, b: 0.05832295, a: 1}
+  lightColor: {r: 0.36078432, g: 0.22745098, b: 0.11764706, a: 1}
+  scrollSpeed: -1.8
+  noiseScale: 5
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 8521691063759411044, guid: 58e936cfbada9ac4d8018474c5775673, type: 3}
+  fastSpinSpeed: 260
+  counterSpinSpeed: 180
+  spawnPunchScale: {x: 0.55, y: 0.55, z: 1.35}
+  spawnPunchDuration: 0.09

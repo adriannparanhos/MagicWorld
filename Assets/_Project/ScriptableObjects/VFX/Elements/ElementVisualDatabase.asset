@@ -13,10 +13,31 @@ MonoBehaviour:
   m_Name: ElementVisualDatabase
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualDatabase
   profiles:
-  - {fileID: 11400000, guid: 4807dab77925c1e4e97ef06e2c3bf3f3, type: 2}
   - {fileID: 11400000, guid: 6e83021684ce8654588dc971b5269063, type: 2}
+  - {fileID: 11400000, guid: 4807dab77925c1e4e97ef06e2c3bf3f3, type: 2}
   - {fileID: 11400000, guid: 2e59b2109c39b5e4ead9a22dc4ece6b1, type: 2}
   - {fileID: 11400000, guid: 6c33a2f52810db54f8bbe6c4e111663d, type: 2}
   - {fileID: 11400000, guid: 05f2a829d400b2f4a9e63899cdc7eb4c, type: 2}
   - {fileID: 11400000, guid: 2054d96ce22a68b43a6f488bd9a59471, type: 2}
   - {fileID: 11400000, guid: e642cf90f33594a4da7d369e714cebc0, type: 2}
+  - {fileID: 11400000, guid: 4b35f172ddc807649b8930c53acab16f, type: 2}
+  - {fileID: 11400000, guid: 3ca8450a9f8b2ea49b50f530b4dff3fe, type: 2}
+  - {fileID: 11400000, guid: 4f64d66585a6fdb489f1a2df20d39c1e, type: 2}
+  - {fileID: 11400000, guid: 22180ebc2131aeb419b1f008120c43cb, type: 2}
+  - {fileID: 11400000, guid: c4beb0f1e403ee74dadeb18afdd5711c, type: 2}
+  - {fileID: 11400000, guid: 8afcb209bbf5a7d4fa4cd1168924066e, type: 2}
+  - {fileID: 11400000, guid: de3409466e874174f8f322abefc39c14, type: 2}
+  - {fileID: 11400000, guid: f30bc49d67f706547963d9765acef982, type: 2}
+  - {fileID: 11400000, guid: a83a3545b3427564296c8fe787e5951f, type: 2}
+  - {fileID: 11400000, guid: f7cb5aa59b99f5e49ad7db4ffa1ade0c, type: 2}
+  - {fileID: 11400000, guid: d1a59b03886869848b77fe10ebb866d0, type: 2}
+  - {fileID: 11400000, guid: 8912ffc263df7bb4d97ba9f8d2237611, type: 2}
+  - {fileID: 11400000, guid: e03f1765ac805384ab25a784b7a8e4c9, type: 2}
+  - {fileID: 11400000, guid: 54701358eb9ed864295502dc58306ff1, type: 2}
+  - {fileID: 11400000, guid: a2a4b7ac57208a245b464ed4904ad9a2, type: 2}
+  - {fileID: 11400000, guid: 624500ba09e5a0c419b5cfa61b02a923, type: 2}
+  - {fileID: 11400000, guid: f4f981b5f883e5240a8aaab4b11d0479, type: 2}
+  - {fileID: 11400000, guid: a23a02d75f567874c96950e3433d854e, type: 2}
+  - {fileID: 11400000, guid: abe3e103c796bdc48a7398425ed15297, type: 2}
+  - {fileID: 11400000, guid: 9755398d5d67a424cb13a8f5d5b85fae, type: 2}
+  - {fileID: 11400000, guid: 15984cc492467784aa6a4c7743265541, type: 2}

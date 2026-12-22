@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Arena
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 3
+  fusionType: 12
+  shaderFamily: 1
+  surfaceBaseColor: {r: 0.7882353, g: 0.627451, b: 0.3764706, a: 1}
+  surfaceShadowColor: {r: 0.4509804, g: 0.32941177, b: 0.15686275, a: 1}
+  surfaceAccentHdrColor: {r: 0, g: 0, b: 0, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 1
+  shellHdrColor: {r: 0.72421235, g: 0.46559453, b: 0.17151912, a: 1}
+  coreHdrColor: {r: 0.80695236, g: 0.6038274, b: 0.3515327, a: 1}
+  lightColor: {r: 0.7882353, g: 0.627451, b: 0.3764706, a: 1}
+  scrollSpeed: -3.6
+  noiseScale: 9
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 5326297352116424910, guid: 2a7b56c49a1bbda478096442cba3a206, type: 3}
+  fastSpinSpeed: 360
+  counterSpinSpeed: 480
+  spawnPunchScale: {x: 0.45, y: 0.45, z: 1.55}
+  spawnPunchDuration: 0.08

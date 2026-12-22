@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Vortex
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 4
+  fusionType: 18
+  shaderFamily: 0
+  surfaceBaseColor: {r: 0.29803923, g: 0.9019608, b: 0.8, a: 1}
+  surfaceShadowColor: {r: 0.09411765, g: 0.47843137, b: 0.41568628, a: 1}
+  surfaceAccentHdrColor: {r: 2.3007371, g: 4.8, b: 4.2620316, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 0.40472242, g: 4.4312687, b: 3.3814335, a: 1}
+  coreHdrColor: {r: 1.8199854, g: 2.3, b: 2.178805, a: 1}
+  lightColor: {r: 0.36078432, g: 0.92156863, b: 0.8235294, a: 1}
+  scrollSpeed: -4.6
+  noiseScale: 8
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 3062133720845987269, guid: 7226cd95a4bd2da4486ed72b00689f11, type: 3}
+  fastSpinSpeed: 1100
+  counterSpinSpeed: 360
+  spawnPunchScale: {x: 0.28, y: 0.28, z: 1.9}
+  spawnPunchDuration: 0.07

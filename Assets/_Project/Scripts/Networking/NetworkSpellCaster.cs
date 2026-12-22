@@ -77,6 +77,12 @@ namespace MagicWorld.Networking
                 return false;
             }
 
+            if (_magePlayer != null && _magePlayer.IsSilenced)
+            {
+                Debug.LogWarning("[NetworkSpellCaster] Pedido bloqueado: jogador silenciado por Vácuo/Maldição.");
+                return false;
+            }
+
             NetworkSpellBlueprint netBp = blueprint.ToNetworkStruct(++_castSequence);
             Vector3 dir = aimDir.sqrMagnitude > 0.001f ? aimDir.normalized : transform.forward;
             Debug.Log($"[NetworkSpellCaster] Recebido pedido de conjuracao: {blueprint.PrimaryCircle.element}/{blueprint.PrimaryCircle.shape}/{blueprint.PrimaryCircle.trajectory} ({blueprint.outerTrigger}) | Online={NetworkAuthorityContext.IsOnline} | HasStateAuth={HasStateAuthority}");

@@ -599,12 +599,25 @@ namespace MagicWorld.Magic.Execution
             ModularProjectileDriver mp = other.GetComponentInParent<ModularProjectileDriver>();
             if (mp != null && mp.Owner != _owner && mp.IsClashActive)
             {
+                bool incomingBreaksShield = mp.Profile != null && mp.Profile.BreaksShields;
+
+                // Muralha/Placa de Obsidiana absorve Mana ao bloquear projéteis inimigos!
+                if (_profile != null && _profile.AbsorbsManaOnBlock && _owner != null)
+                {
+                    NetworkCombatant ownerNc = _owner.GetComponent<NetworkCombatant>();
+                    if (ownerNc != null) ownerNc.RestoreManaOnHost(12f);
+                }
+
                 if (_profile != null && _profile.ReflectsProjectiles)
                     mp.Reflect(-mp.CurrentVelocity.normalized, _owner);
                 else
                     mp.ShatterFromClash(transform.position);
 
                 ConsumeHit();
+                if (incomingBreaksShield && _remainingHits > 0)
+                    ConsumeHit(); // Obside / Seismos / Venenum causam dano dobrado em escudos!
+                if (incomingBreaksShield)
+                    MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("ESCUDO QUEBRADO!", new Color(1.0f, 0.34f, 0.46f));
                 return;
             }
 

@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Solis
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 5
+  fusionType: 9
+  shaderFamily: 0
+  surfaceBaseColor: {r: 1, g: 0.9019608, b: 0.3019608, a: 1}
+  surfaceShadowColor: {r: 0.76862746, g: 0.5411765, b: 0, a: 1}
+  surfaceAccentHdrColor: {r: 6, g: 6, b: 6, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 7, g: 5.5390863, b: 0.51949507, a: 1}
+  coreHdrColor: {r: 2.8, g: 2.8, b: 2.8, a: 1}
+  lightColor: {r: 1, g: 0.93333334, b: 0.4, a: 1}
+  scrollSpeed: -4
+  noiseScale: 8.5
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 1486618922403379878, guid: e7240a9acf989394fb12ed400cfd50ba, type: 3}
+  fastSpinSpeed: 1150
+  counterSpinSpeed: 340
+  spawnPunchScale: {x: 0.24, y: 0.24, z: 2.05}
+  spawnPunchDuration: 0.07

@@ -270,6 +270,34 @@ namespace MagicWorld.Magic.Audio
             }
         }
 
+        private static AudioClip _cataclysmBoomClip;
+
+        public static void PlayCataclysmCastBoom(Vector3 pos)
+        {
+            if (_cataclysmBoomClip == null)
+            {
+                const int sr = 22050;
+                const float dur = 1.65f;
+                int len = (int)(sr * dur);
+                float[] data = new float[len];
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)sr;
+                    float attack = Mathf.Clamp01(t / 0.06f);
+                    float decay = Mathf.Exp(-t * 1.85f);
+                    float bassFreq = Mathf.Lerp(92f, 38f, Mathf.Clamp01(t / 0.8f));
+                    float chimeFreq = Mathf.Lerp(220f, 440f, t / dur);
+                    float sub = Mathf.Sin(2f * Mathf.PI * bassFreq * t) * 0.72f;
+                    float harm = Mathf.Sin(2f * Mathf.PI * chimeFreq * t) * 0.20f * Mathf.Clamp01(t / 0.4f);
+                    data[i] = Mathf.Clamp((sub + harm) * attack * decay, -1f, 1f);
+                }
+                _cataclysmBoomClip = AudioClip.Create("CataclysmCastBoom", len, 1, sr, false);
+                _cataclysmBoomClip.SetData(data, 0);
+            }
+
+            PlayOneShot3D(_cataclysmBoomClip, pos, volume: 0.92f, maxDistance: 120f, pitchBase: 1.0f, pitchJitter: 0.03f);
+        }
+
         public static void PlayPortaArm(Vector3 pos)
         {
             SpellAudioLibrary lib = Load();

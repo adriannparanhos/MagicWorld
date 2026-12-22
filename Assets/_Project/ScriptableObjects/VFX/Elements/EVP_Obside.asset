@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Obside
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 6
+  fusionType: 14
+  shaderFamily: 1
+  surfaceBaseColor: {r: 0.101960786, g: 0.0627451, b: 0.14901961, a: 1}
+  surfaceShadowColor: {r: 0.03137255, g: 0.015686275, b: 0.05490196, a: 1}
+  surfaceAccentHdrColor: {r: 1.5290248, g: 0.15890287, b: 4.8, a: 1}
+  crackOrWobbleIntensity: 0.85
+  suppressPointLight: 0
+  shellHdrColor: {r: 0.46503916, g: 0.055987023, b: 1.4069226, a: 1}
+  coreHdrColor: {r: 0.99362063, g: 0.5733843, b: 1.8, a: 1}
+  lightColor: {r: 0.46666667, g: 0.13333334, b: 0.8, a: 1}
+  scrollSpeed: -1.6
+  noiseScale: 7.5
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 5801789912511678011, guid: 528177f0c84cd1749809ff240b17a9ca, type: 3}
+  fastSpinSpeed: 220
+  counterSpinSpeed: 300
+  spawnPunchScale: {x: 0.5, y: 0.5, z: 1.5}
+  spawnPunchDuration: 0.09

@@ -58,7 +58,8 @@ namespace MagicWorld.Networking
                 if (existing[i] != null && existing[i].enabled && existing[i].gameObject.activeInHierarchy)
                     return;
             }
-            AudioListener fallback = GetComponent<AudioListener>() ?? gameObject.AddComponent<AudioListener>();
+            AudioListener fallback = GetComponent<AudioListener>();
+            if (fallback == null) fallback = gameObject.AddComponent<AudioListener>();
             fallback.enabled = true;
         }
     }

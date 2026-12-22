@@ -141,10 +141,9 @@ namespace MagicWorld.Magic.Visuals
                 : ElementVisualDatabase.Load();
             if (triasChassis != null && visualDb != null)
             {
-                MagicElement resolvedElement = (prof != null && prof.BaseElement != MagicElement.None)
-                    ? prof.BaseElement
-                    : (circle != null && circle.element != MagicElement.None ? circle.element : MagicElement.Ignis);
-                ElementVisualProfile elemVisualProfile = visualDb.GetProfile(resolvedElement);
+                ElementVisualProfile elemVisualProfile = prof != null
+                    ? visualDb.GetProfile(prof)
+                    : visualDb.GetProfile(circle != null && circle.element != MagicElement.None ? circle.element : MagicElement.Ignis);
                 if (elemVisualProfile != null)
                 {
                     GameObject chassisInst = Object.Instantiate(triasChassis, root.transform, false);

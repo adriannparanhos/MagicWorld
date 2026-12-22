@@ -258,6 +258,15 @@ namespace MagicWorld.Magic.Execution
             NetworkCombatant combatant = owner != null ? owner.GetComponent<NetworkCombatant>() : null;
             if (mage != null) mage.TriggerGrandCastAnimation(ThirdCircleCastDuration);
 
+            // Telegrafia épica de Cataclismo Triplo (Banner na HUD + Som Grave Arcano + Efeito Ambiental de 2s)
+            GameObject cataclysmTelegraph = null;
+            if (prof != null && prof.IsCataclysm && owner != null)
+            {
+                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowCataclysmBanner(prof.Cataclysm, prof.DisplayName, prof.PrimaryColor);
+                SpellAudioLibrary.PlayCataclysmCastBoom(owner.transform.position);
+                cataclysmTelegraph = FusionSignatureEffects.SpawnCataclysmCastTelegraph(prof.Cataclysm, owner.transform.position, prof);
+            }
+
             // Spawna Círculo Ritual Grandioso de 3 Camadas ao redor do mago durante a conjuração
             SpellElementFlyweight fw = SpellElementFlyweight.Get(prof);
             Material sharedMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
@@ -309,6 +318,7 @@ namespace MagicWorld.Magic.Execution
                     mage.RequestApplyControlDebuff(0.35f, 0.55f, 0.25f);
 
                 ritualRoot.transform.position = owner.transform.position;
+                if (cataclysmTelegraph != null) cataclysmTelegraph.transform.position = owner.transform.position;
                 for (int r = 0; r < 3; r++)
                 {
                     float dirSign = r % 2 == 0 ? 1f : -1f;
@@ -320,6 +330,7 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
+            if (cataclysmTelegraph != null) Destroy(cataclysmTelegraph);
             Destroy(ritualRoot);
             _isCastingThirdCircle = false;
             onComplete?.Invoke(!cancelled);
@@ -674,23 +685,23 @@ namespace MagicWorld.Magic.Execution
                 proj.transform.localScale *= totalScale;
 
             Rigidbody rb = proj.AddComponent<Rigidbody>();
-            // Física própria por Elemento no Trias:
-            // Terra = pedregulho pesado com gravidade real + quique; Ventus = lâmina ultrarrápida; Lux = dardo quase instantâneo!
-            bool useHeavyGravity = circle.element == MagicElement.Terra && circle.trajectory != SpellTrajectory.Sequor && circle.trajectory != SpellTrajectory.Redeo;
-            rb.useGravity = useHeavyGravity;
+            // Física conceitual por Fusão / Elemento (conforme TRIAS_CONCEPT_DESIGN_RULES.md):
+            // Nunca herda quique de pedra quando o projétil é uma fusão viscosa/magma (ex: Lutum = Lama!).
+            bool noGravityTraj = circle.trajectory == SpellTrajectory.Sequor || circle.trajectory == SpellTrajectory.Redeo;
+            bool isBouncingRock = !noGravityTraj && IsBouncingRockProfile(prof, circle.element);
+            bool isHeavySplat = !noGravityTraj && IsHeavySplatProfile(prof);
+            rb.useGravity = isBouncingRock || isHeavySplat;
             rb.freezeRotation = true;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
-            float baseSpeed = isHeavy ? prof.BaseSpeed : prof.BaseSpeed * 1.35f;
-            if (circle.element == MagicElement.Ventus) baseSpeed *= 1.35f;
-            else if (circle.element == MagicElement.Lux) baseSpeed *= 1.55f;
-            else if (circle.element == MagicElement.Terra) baseSpeed *= 0.88f;
+            float baseSpeed = (isHeavy ? prof.BaseSpeed : prof.BaseSpeed * 1.35f) * GetConceptSpeedMultiplier(prof, circle.element);
 
             if (circle.trajectory == SpellTrajectory.Sequor)
                 baseSpeed *= 0.75f;
 
             Vector3 launchVel = dir.normalized * baseSpeed;
-            if (useHeavyGravity) launchVel += Vector3.up * 3.8f; // Arco balístico natural da pedra
+            if (isBouncingRock) launchVel += Vector3.up * 3.8f;      // Arco balístico rígido da rocha
+            else if (isHeavySplat) launchVel += Vector3.up * 2.2f;   // Arco pesado de lama/magma/veneno (sem quicar)
             Quaternion spawnRotation = ModularSpellVfxController.ComputeSafeLookRotation(launchVel);
             proj.transform.rotation = spawnRotation;
             rb.rotation = spawnRotation;
@@ -715,6 +726,61 @@ namespace MagicWorld.Magic.Execution
             driver.Initialize(prof, owner, this, circle.trajectory, circle.effectMode, pos, dir.normalized, aimTarget, baseSpeed, isHeavy, damageScale, shotSeed, onHitPayload, powerLevel);
             float maxLife = circle.effectMode == SpellEffectMode.Muta ? 9.0f : (circle.trajectory == SpellTrajectory.Reverbero || circle.trajectory == SpellTrajectory.Redeo ? 7.5f : 5.5f);
             Destroy(proj, maxLife);
+        }
+
+        public static bool IsBouncingRockProfile(ResolvedElementProfile prof, MagicElement fallbackElem = MagicElement.None)
+        {
+            if (prof != null && prof.IsFusion)
+                return prof.Fusion == ElementalFusion.Obside || prof.Fusion == ElementalFusion.Seismos;
+
+            MagicElement elem = prof != null && prof.BaseElement != MagicElement.None ? prof.BaseElement : fallbackElem;
+            return elem == MagicElement.Terra;
+        }
+
+        public static bool IsHeavySplatProfile(ResolvedElementProfile prof)
+        {
+            if (prof == null || !prof.IsFusion) return false;
+            return prof.Fusion == ElementalFusion.Lutum
+                || prof.Fusion == ElementalFusion.Vulcan
+                || prof.Fusion == ElementalFusion.Venenum;
+        }
+
+        public static float GetConceptSpeedMultiplier(ResolvedElementProfile prof, MagicElement fallbackElem = MagicElement.None)
+        {
+            if (prof != null && prof.IsFusion)
+            {
+                switch (prof.Fusion)
+                {
+                    case ElementalFusion.Fulgur: return 1.85f;
+                    case ElementalFusion.Solis: return 1.60f;
+                    case ElementalFusion.Prisma:
+                    case ElementalFusion.Quasar: return 1.45f;
+                    case ElementalFusion.Vortex:
+                    case ElementalFusion.Inferna:
+                    case ElementalFusion.Eclipsa: return 1.30f;
+                    case ElementalFusion.Glacies:
+                    case ElementalFusion.Crysta: return 1.25f;
+                    case ElementalFusion.Arena:
+                    case ElementalFusion.Vacuus: return 1.20f;
+                    case ElementalFusion.Lutum:
+                    case ElementalFusion.Vulcan: return 0.82f;
+                    case ElementalFusion.Nebula: return 0.78f;
+                    case ElementalFusion.Nihil:
+                    case ElementalFusion.Obside:
+                    case ElementalFusion.Seismos: return 0.86f;
+                    default: return 1.0f;
+                }
+            }
+
+            MagicElement elem = prof != null && prof.BaseElement != MagicElement.None ? prof.BaseElement : fallbackElem;
+            switch (elem)
+            {
+                case MagicElement.Lux: return 1.55f;
+                case MagicElement.Ventus: return 1.35f;
+                case MagicElement.Terra:
+                case MagicElement.Gravis: return 0.88f;
+                default: return 1.0f;
+            }
         }
 
         public static float ComputeFluxDuration(SpellBlueprint bp, ResolvedElementProfile prof)
@@ -1272,6 +1338,9 @@ namespace MagicWorld.Magic.Execution
                         tracker.ApplyBlind(3.0f);
                         if (targetMage != null) targetMage.RequestApplyBlind(3.0f);
                     }
+
+                    // Assinaturas táticas exclusivas das 21 Fusões e Catalisadores (Grounding, Silence, ManaBurn, Seismos Stun, Arena Interrupt)
+                    FusionSignatureEffects.ApplyTargetSignatures(prof, target, targetMage, targetNetCombatant, hitPoint);
                 }
 
                 if (effectiveDamage > 0f)
@@ -1385,6 +1454,7 @@ namespace MagicWorld.Magic.Execution
         private int _bouncesRemaining;
         private int _terraBounceRemaining;
         private float _bounceCooldown;
+        private float _signaturePulseTimer = 0.25f;
         private Vector3 _initialScale;
 
         // Sequor (homing)
@@ -1401,6 +1471,7 @@ namespace MagicWorld.Magic.Execution
 
         public bool IsRedeoReturning => _redeoReturning;
         public bool IsMutaStuck => _mutaStuck;
+        public ResolvedElementProfile Profile => _profile;
 
         public int BouncesCompleted { get; private set; }
         public SpellTrajectory Trajectory => _trajectory;
@@ -1500,8 +1571,8 @@ namespace MagicWorld.Magic.Execution
             _rb = GetComponent<Rigidbody>();
             _initialScale = transform.localScale;
             AlignRotationToVelocity(_rb != null && _rb.linearVelocity.sqrMagnitude > 0.001f ? _rb.linearVelocity : _axisDir);
-            if (_profile != null && _profile.BaseElement == MagicElement.Terra && _trajectory != SpellTrajectory.Reverbero)
-                _terraBounceRemaining = 1; // Pedregulho de Terra quica 1x no chão antes de estilhaçar!
+            if (ModularSpellExecutor.IsBouncingRockProfile(_profile) && _trajectory != SpellTrajectory.Reverbero)
+                _terraBounceRemaining = 1; // Apenas rocha sólida (Terra/Obside/Seismos) quica 1x; Lama (Lutum) e Magma (Vulcan) dão splat direto!
 
             Fusion.NetworkObject ownerNet = owner != null ? owner.GetComponent<Fusion.NetworkObject>() : null;
             _casterRef = (ownerNet != null && ownerNet.IsValid)
@@ -1532,19 +1603,47 @@ namespace MagicWorld.Magic.Execution
             _age += dt;
             if (_bounceCooldown > 0f) _bounceCooldown -= dt;
 
-            // Identidade física em voo por Elemento
+            // Identidade física em voo por Fusão / Elemento (TRIAS_CONCEPT_DESIGN_RULES.md)
             if (_profile != null && _trajectory != SpellTrajectory.Sequor && _trajectory != SpellTrajectory.Redeo)
             {
-                if (_profile.BaseElement == MagicElement.Aqua)
+                if (_profile.IsFusion)
                 {
-                    // Fluido pesado: arco suave de gravidade
-                    _rb.linearVelocity += Vector3.down * (6.5f * dt);
+                    switch (_profile.Fusion)
+                    {
+                        case ElementalFusion.Abyssus:
+                        case ElementalFusion.Stella:
+                            _rb.linearVelocity += Vector3.down * (5.5f * dt);
+                            break;
+                        case ElementalFusion.Nebula:
+                            // Vapor: expande em nuvem larga (+65%)
+                            transform.localScale = _initialScale * (1f + Mathf.Clamp01(_age / 1.4f) * 0.65f);
+                            break;
+                        case ElementalFusion.Inferna:
+                            transform.localScale = _initialScale * (1f + Mathf.Clamp01(_age / 1.1f) * 0.35f);
+                            break;
+                        case ElementalFusion.Cineris:
+                            transform.localScale = _initialScale * (1f + Mathf.Clamp01(_age / 1.2f) * 0.22f);
+                            break;
+                        case ElementalFusion.Fulgur:
+                            // Relâmpago: micro-zigue-zague elétrico lateral sem perder o alvo
+                            float zig = Mathf.Sin(_age * 52f + _shotSeed) * 6.5f;
+                            _rb.linearVelocity = (_axisDir * _speed) + (_axisRight * zig);
+                            break;
+                    }
                 }
-                else if (_profile.BaseElement == MagicElement.Ignis)
+                else
                 {
-                    // Bola de fogo expansiva em voo (+28% ao longo de 1.2s)
-                    float grow = 1f + Mathf.Clamp01(_age / 1.2f) * 0.28f;
-                    transform.localScale = _initialScale * grow;
+                    if (_profile.BaseElement == MagicElement.Aqua)
+                    {
+                        // Fluido pesado: arco suave de gravidade
+                        _rb.linearVelocity += Vector3.down * (6.5f * dt);
+                    }
+                    else if (_profile.BaseElement == MagicElement.Ignis)
+                    {
+                        // Bola de fogo expansiva em voo (+28% ao longo de 1.2s)
+                        float grow = 1f + Mathf.Clamp01(_age / 1.2f) * 0.28f;
+                        transform.localScale = _initialScale * grow;
+                    }
                 }
             }
 
@@ -1562,6 +1661,7 @@ namespace MagicWorld.Magic.Execution
             }
 
             AlignRotationToVelocity(_rb.linearVelocity);
+            FusionSignatureEffects.TickInFlightSignatures(transform.position, _profile, _owner, _executor, ref _signaturePulseTimer);
         }
 
         private void LateUpdate()
@@ -1825,10 +1925,16 @@ namespace MagicWorld.Magic.Execution
             {
                 float dmg = _profile.BaseDamage * _damageScale;
                 float explodeRadius = _profile.VoxelExplosionRadius * (_damageScale < 0.9f ? 0.72f : 1f);
-                if (_profile.BaseElement == MagicElement.Aqua) explodeRadius *= 1.45f; // Poça de água mais larga!
+                if (_profile.IsFusion && (_profile.Fusion == ElementalFusion.Lutum || _profile.Fusion == ElementalFusion.Vulcan || _profile.Fusion == ElementalFusion.Venenum))
+                    explodeRadius *= 1.55f; // Splat amplo de lama / magma / veneno!
+                else if (!_profile.IsFusion && _profile.BaseElement == MagicElement.Aqua)
+                    explodeRadius *= 1.45f; // Poça de água mais larga!
                 _executor.ApplyAreaEffectAuthoritative(pos, Mathf.Max(2.2f, explodeRadius), _profile, _owner, dmg);
                 if (_profile.PullsObjects || _profile.BaseElement == MagicElement.Gravis)
                     MagicWorld.Magic.Execution.Fields.GravityWellField.ApplyImplosionImpulse(pos, Mathf.Max(3.5f, explodeRadius * 1.4f), 11.5f, _owner);
+
+                // Executa assinaturas exclusivas das 21 Fusões + Catalisador do 3º Elemento + 6 Cataclismos Triplos
+                FusionSignatureEffects.ExecuteImpactSignatures(pos, _axisDir, _profile, _owner, _executor);
 
                 bool isOwner = !NetworkAuthorityContext.IsOnline ||
                                (_owner != null && _owner.GetComponent<Fusion.NetworkObject>() != null && _owner.GetComponent<Fusion.NetworkObject>().HasStateAuthority) ||

@@ -21,6 +21,11 @@ namespace MagicWorld.Magic.Core
         public int SameElementStacks = 1;
         public FluxVisualArchetype VisualArchetype = FluxVisualArchetype.Beam;
 
+        // 3º Círculo: Catalisador Universal + 6 Cataclismos Triplos
+        public MagicElement CatalystElement = MagicElement.None;
+        public ThirdCircleCatalyst Catalyst = ThirdCircleCatalyst.None;
+        public TripleCataclysm Cataclysm = TripleCataclysm.None;
+
         // Flags físicas oficiais
         public bool FreezesTarget;
         public bool CreatesIce;
@@ -39,7 +44,18 @@ namespace MagicWorld.Magic.Core
         public bool CorrodesBlocks;
         public bool ObscuresVision;
 
+        // Assinaturas táticas exclusivas das 21 Fusões
+        public bool BreaksShields;           // Obside, Seismos, Venenum (dano 2x em escudos/barreiras)
+        public bool GroundsFlyingTargets;    // Lutum, Abyssus, Seismos (derruba magos voando)
+        public bool SilencesTarget;          // Vacuus (silêncio de conjuração 1.5s)
+        public bool UnquenchableManaBurn;    // Cineris (queima HP + Mana)
+        public bool EmitsRhythmicPulses;     // Quasar (pulsos rítmicos de empurrão/flash em voo)
+        public bool PreImpactPull;           // Stella / Collapse (puxão gravitacional antes do impacto)
+        public bool AbsorbsManaOnBlock;      // Obside estruturas (converte bloqueio em Mana)
+
         public bool IsFusion => Fusion != ElementalFusion.None;
+        public bool HasCatalyst => Catalyst != ThirdCircleCatalyst.None;
+        public bool IsCataclysm => Cataclysm != TripleCataclysm.None;
 
         public ResolvedElementProfile CloneWithPowerScale(float powerScale)
         {
@@ -60,6 +76,9 @@ namespace MagicWorld.Magic.Core
                 PowerMultiplier = PowerMultiplier * clamped,
                 SameElementStacks = SameElementStacks,
                 VisualArchetype = VisualArchetype,
+                CatalystElement = CatalystElement,
+                Catalyst = Catalyst,
+                Cataclysm = Cataclysm,
                 FreezesTarget = FreezesTarget,
                 CreatesIce = CreatesIce,
                 CreatesMud = CreatesMud,
@@ -75,7 +94,14 @@ namespace MagicWorld.Magic.Core
                 SplitsOnCast = SplitsOnCast,
                 ChainLightning = ChainLightning,
                 CorrodesBlocks = CorrodesBlocks,
-                ObscuresVision = ObscuresVision
+                ObscuresVision = ObscuresVision,
+                BreaksShields = BreaksShields,
+                GroundsFlyingTargets = GroundsFlyingTargets,
+                SilencesTarget = SilencesTarget,
+                UnquenchableManaBurn = UnquenchableManaBurn,
+                EmitsRhythmicPulses = EmitsRhythmicPulses,
+                PreImpactPull = PreImpactPull,
+                AbsorbsManaOnBlock = AbsorbsManaOnBlock
             };
         }
     }
@@ -219,6 +245,7 @@ namespace MagicWorld.Magic.Core
         {
             MagicElement first = MagicElement.None;
             MagicElement second = MagicElement.None;
+            MagicElement third = MagicElement.None;
             int sameElementCount = 0;
             int end = Mathf.Min(circles.Count, startIndex + count);
 
@@ -239,6 +266,10 @@ namespace MagicWorld.Magic.Core
                 {
                     second = e;
                 }
+                else if (e != second && third == MagicElement.None)
+                {
+                    third = e;
+                }
             }
 
             ResolvedElementProfile profile;
@@ -248,8 +279,11 @@ namespace MagicWorld.Magic.Core
                 profile = fusion != ElementalFusion.None
                     ? GetFusionProfile(fusion, first)
                     : GetBaseProfile(first);
-                // Se houver 3 círculos em fusão (ex: Fusão + 3º círculo empilhando escala), adiciona bônus moderado
-                if (count >= 3)
+                if (third != MagicElement.None)
+                {
+                    ApplyThirdCircleCatalystAndCataclysm(profile, first, second, third);
+                }
+                else if (count >= 3)
                 {
                     profile.ScaleMultiplier = 1.25f;
                     profile.BaseDamage *= 1.18f;
@@ -305,13 +339,13 @@ namespace MagicWorld.Magic.Core
                 case ElementalFusion.Nebula:
                     return Make(primaryBase, fusion, "Vapor", "Nebula", new Color(0.84f, 0.90f, 0.96f), 2.0f, 24f, 20f, 18f, 1.6f, pushes: true, obscures: true);
                 case ElementalFusion.Lutum:
-                    return Make(primaryBase, fusion, "Lama", "Lutum", new Color(0.42f, 0.28f, 0.16f), 1.5f, 24f, 18f, 18f, 1.8f, mud: true);
+                    return Make(primaryBase, fusion, "Lama", "Lutum", new Color(0.42f, 0.28f, 0.16f), 1.5f, 24f, 18f, 18f, 1.8f, mud: true, groundsFlying: true);
                 case ElementalFusion.Prisma:
-                    return Make(primaryBase, fusion, "Prisma", "Prisma", new Color(0.68f, 0.96f, 1.0f), 3.2f, 28f, 38f, 20f, 1.4f, splits: true);
+                    return Make(primaryBase, fusion, "Prisma", "Prisma", new Color(0.68f, 0.96f, 1.0f), 3.2f, 28f, 38f, 20f, 1.4f, splits: true, reflects: true);
                 case ElementalFusion.Venenum:
-                    return Make(primaryBase, fusion, "Veneno", "Venenum", new Color(0.42f, 0.95f, 0.22f), 2.6f, 26f, 22f, 24f, 2.4f, corrodes: true, drains: true);
+                    return Make(primaryBase, fusion, "Veneno", "Venenum", new Color(0.42f, 0.95f, 0.22f), 2.6f, 26f, 22f, 24f, 2.4f, corrodes: true, drains: true, breaksShields: true);
                 case ElementalFusion.Abyssus:
-                    return Make(primaryBase, fusion, "Maremoto", "Abyssus", new Color(0.08f, 0.36f, 0.86f), 2.5f, 30f, 22f, 26f, 2.8f, pulls: true, pushes: true);
+                    return Make(primaryBase, fusion, "Maremoto", "Abyssus", new Color(0.08f, 0.36f, 0.86f), 2.5f, 30f, 22f, 26f, 2.8f, pulls: true, pushes: true, groundsFlying: true);
                 case ElementalFusion.Vulcan:
                     return Make(primaryBase, fusion, "Magma", "Vulcan", new Color(1.0f, 0.24f, 0.04f), 3.2f, 32f, 18f, 32f, 3.8f, magma: true);
                 case ElementalFusion.Inferna:
@@ -319,31 +353,153 @@ namespace MagicWorld.Magic.Core
                 case ElementalFusion.Solis:
                     return Make(primaryBase, fusion, "Plasma Solar", "Solis", new Color(1.0f, 0.92f, 0.38f), 3.6f, 36f, 52f, 36f, 3.2f, pierces: true);
                 case ElementalFusion.Cineris:
-                    return Make(primaryBase, fusion, "Chama Negra", "Cineris", new Color(0.32f, 0.06f, 0.42f), 3.0f, 34f, 26f, 34f, 2.8f, drains: true);
+                    return Make(primaryBase, fusion, "Chama Negra", "Cineris", new Color(0.32f, 0.06f, 0.42f), 3.0f, 34f, 26f, 34f, 2.8f, drains: true, manaBurn: true);
                 case ElementalFusion.Stella:
-                    return Make(primaryBase, fusion, "Estrela / Meteoro", "Stella", new Color(1.0f, 0.62f, 0.20f), 3.6f, 38f, 26f, 38f, 4.8f, pulls: true);
+                    return Make(primaryBase, fusion, "Estrela / Meteoro", "Stella", new Color(1.0f, 0.62f, 0.20f), 3.6f, 38f, 26f, 38f, 4.8f, pulls: true, prePull: true);
                 case ElementalFusion.Arena:
                     return Make(primaryBase, fusion, "Tempestade de Areia", "Arena", new Color(0.88f, 0.74f, 0.42f), 1.9f, 26f, 30f, 22f, 2.0f, pushes: true, blinds: true, obscures: true);
                 case ElementalFusion.Crysta:
                     return Make(primaryBase, fusion, "Cristal", "Crysta", new Color(0.55f, 0.96f, 0.92f), 2.8f, 28f, 24f, 22f, 1.6f, reflects: true, highDurability: true);
                 case ElementalFusion.Obside:
-                    return Make(primaryBase, fusion, "Obsidiana", "Obside", new Color(0.22f, 0.14f, 0.34f), 2.0f, 30f, 16f, 24f, 1.8f, highDurability: true);
+                    return Make(primaryBase, fusion, "Obsidiana", "Obside", new Color(0.22f, 0.14f, 0.34f), 2.0f, 30f, 16f, 24f, 1.8f, highDurability: true, breaksShields: true, absorbsMana: true);
                 case ElementalFusion.Seismos:
-                    return Make(primaryBase, fusion, "Sismo / Terremoto", "Seismos", new Color(0.76f, 0.46f, 0.22f), 2.2f, 34f, 20f, 30f, 4.2f, pushes: true);
+                    return Make(primaryBase, fusion, "Sismo / Terremoto", "Seismos", new Color(0.76f, 0.46f, 0.22f), 2.2f, 34f, 20f, 30f, 4.2f, pushes: true, breaksShields: true, groundsFlying: true);
                 case ElementalFusion.Fulgur:
                     return Make(primaryBase, fusion, "Relâmpago", "Fulgur", new Color(0.95f, 0.95f, 0.25f), 3.6f, 30f, 56f, 28f, 2.2f, chain: true);
                 case ElementalFusion.Vacuus:
-                    return Make(primaryBase, fusion, "Vácuo", "Vacuus", new Color(0.32f, 0.56f, 0.68f), 2.4f, 28f, 30f, 22f, 2.0f, pulls: true, drains: true);
+                    return Make(primaryBase, fusion, "Vácuo", "Vacuus", new Color(0.32f, 0.56f, 0.68f), 2.4f, 28f, 30f, 22f, 2.0f, pulls: true, drains: true, silences: true);
                 case ElementalFusion.Vortex:
                     return Make(primaryBase, fusion, "Tornado", "Vortex", new Color(0.36f, 0.88f, 0.80f), 2.6f, 32f, 28f, 24f, 2.8f, pulls: true, pushes: true);
                 case ElementalFusion.Eclipsa:
                     return Make(primaryBase, fusion, "Eclipse", "Eclipsa", new Color(0.86f, 0.72f, 1.0f), 3.2f, 30f, 34f, 22f, 1.8f, negates: true);
                 case ElementalFusion.Quasar:
-                    return Make(primaryBase, fusion, "Pulsar", "Quasar", new Color(0.82f, 0.92f, 1.0f), 3.6f, 34f, 40f, 28f, 3.2f, pushes: true, blinds: true);
+                    return Make(primaryBase, fusion, "Pulsar", "Quasar", new Color(0.82f, 0.92f, 1.0f), 3.6f, 34f, 40f, 28f, 3.2f, pushes: true, blinds: true, rhythmicPulses: true);
                 case ElementalFusion.Nihil:
                     return Make(primaryBase, fusion, "Buraco Negro", "Nihil", new Color(0.38f, 0.08f, 0.68f), 3.4f, 40f, 18f, 34f, 4.6f, pulls: true, drains: true);
                 default:
                     return GetBaseProfile(primaryBase);
+            }
+        }
+
+        public static ThirdCircleCatalyst MapCatalyst(MagicElement thirdElement)
+        {
+            switch (thirdElement)
+            {
+                case MagicElement.Ignis: return ThirdCircleCatalyst.Volatile;
+                case MagicElement.Aqua: return ThirdCircleCatalyst.Spread;
+                case MagicElement.Terra: return ThirdCircleCatalyst.Colossal;
+                case MagicElement.Ventus: return ThirdCircleCatalyst.Cyclonic;
+                case MagicElement.Lux: return ThirdCircleCatalyst.Refractory;
+                case MagicElement.Umbra: return ThirdCircleCatalyst.Cursed;
+                case MagicElement.Gravis: return ThirdCircleCatalyst.Collapse;
+                default: return ThirdCircleCatalyst.None;
+            }
+        }
+
+        public static TripleCataclysm ResolveTripleCataclysm(MagicElement a, MagicElement b, MagicElement c)
+        {
+            int mask = (1 << (int)a) | (1 << (int)b) | (1 << (int)c);
+            if (mask == ((1 << (int)MagicElement.Ignis) | (1 << (int)MagicElement.Terra) | (1 << (int)MagicElement.Gravis)))
+                return TripleCataclysm.Cataclysmus;
+            if (mask == ((1 << (int)MagicElement.Aqua) | (1 << (int)MagicElement.Ventus) | (1 << (int)MagicElement.Lux)))
+                return TripleCataclysm.Aurora;
+            if (mask == ((1 << (int)MagicElement.Ignis) | (1 << (int)MagicElement.Ventus) | (1 << (int)MagicElement.Lux)))
+                return TripleCataclysm.Supernova;
+            if (mask == ((1 << (int)MagicElement.Umbra) | (1 << (int)MagicElement.Gravis) | (1 << (int)MagicElement.Lux)))
+                return TripleCataclysm.Singularis;
+            if (mask == ((1 << (int)MagicElement.Aqua) | (1 << (int)MagicElement.Terra) | (1 << (int)MagicElement.Umbra)))
+                return TripleCataclysm.Miasma;
+            if (mask == ((1 << (int)MagicElement.Terra) | (1 << (int)MagicElement.Ventus) | (1 << (int)MagicElement.Gravis)))
+                return TripleCataclysm.Monolith;
+            return TripleCataclysm.None;
+        }
+
+        private static void ApplyThirdCircleCatalystAndCataclysm(ResolvedElementProfile p, MagicElement a, MagicElement b, MagicElement third)
+        {
+            p.CatalystElement = third;
+            p.Catalyst = MapCatalyst(third);
+            p.Cataclysm = ResolveTripleCataclysm(a, b, third);
+
+            switch (p.Catalyst)
+            {
+                case ThirdCircleCatalyst.Volatile:
+                    p.BaseDamage *= 1.18f;
+                    break;
+                case ThirdCircleCatalyst.Spread:
+                    p.VoxelExplosionRadius *= 1.50f;
+                    break;
+                case ThirdCircleCatalyst.Colossal:
+                    p.ScaleMultiplier *= 1.45f;
+                    p.HighStructureDurability = true;
+                    break;
+                case ThirdCircleCatalyst.Cyclonic:
+                    p.BaseSpeed *= 1.35f;
+                    p.PushesTargets = true;
+                    break;
+                case ThirdCircleCatalyst.Refractory:
+                    p.PiercesWalls = true;
+                    p.SplitsOnCast = true;
+                    break;
+                case ThirdCircleCatalyst.Cursed:
+                    p.DrainsMana = true;
+                    p.SilencesTarget = true;
+                    break;
+                case ThirdCircleCatalyst.Collapse:
+                    p.PullsObjects = true;
+                    p.PreImpactPull = true;
+                    break;
+            }
+
+            if (p.Cataclysm != TripleCataclysm.None)
+            {
+                p.ScaleMultiplier = Mathf.Max(p.ScaleMultiplier, 1.55f);
+                p.BaseDamage *= 1.22f;
+                p.ManaCost = Mathf.Clamp(p.ManaCost + 12f, 36f, 80f);
+                switch (p.Cataclysm)
+                {
+                    case TripleCataclysm.Cataclysmus:
+                        p.DialectWord = "Cataclysmus";
+                        p.DisplayName = "Cataclysmus (Meteoros de Magma)";
+                        p.CreatesMagma = true;
+                        break;
+                    case TripleCataclysm.Aurora:
+                        p.DialectWord = "Aurora";
+                        p.DisplayName = "Aurora (Tempestade Glacial)";
+                        p.FreezesTarget = true;
+                        p.CreatesIce = true;
+                        break;
+                    case TripleCataclysm.Supernova:
+                        p.DialectWord = "Supernova";
+                        p.DisplayName = "Supernova (Explosão Solar)";
+                        p.BlindsTarget = true;
+                        p.PushesTargets = true;
+                        break;
+                    case TripleCataclysm.Singularis:
+                        p.DialectWord = "Singularis";
+                        p.DisplayName = "Singularis (Eclipse Abissal)";
+                        p.PullsObjects = true;
+                        p.NegatesSpells = true;
+                        p.BlindsTarget = true;
+                        break;
+                    case TripleCataclysm.Miasma:
+                        p.DialectWord = "Miasma";
+                        p.DisplayName = "Miasma (Pântano Ácido)";
+                        p.CreatesMud = true;
+                        p.CorrodesBlocks = true;
+                        p.GroundsFlyingTargets = true;
+                        break;
+                    case TripleCataclysm.Monolith:
+                        p.DialectWord = "Monolith";
+                        p.DisplayName = "Monolith (Tornado de Rochas)";
+                        p.BreaksShields = true;
+                        p.PullsObjects = true;
+                        break;
+                }
+            }
+            else if (p.Catalyst != ThirdCircleCatalyst.None)
+            {
+                p.DialectWord = $"{p.DialectWord} [{third}]";
+                p.DisplayName = $"{p.DisplayName} ({p.Catalyst})";
             }
         }
 
@@ -353,7 +509,9 @@ namespace MagicWorld.Magic.Core
             bool freezes = false, bool ice = false, bool mud = false, bool magma = false,
             bool pulls = false, bool pushes = false, bool pierces = false, bool negates = false,
             bool drains = false, bool blinds = false, bool reflects = false, bool highDurability = false,
-            bool splits = false, bool chain = false, bool corrodes = false, bool obscures = false)
+            bool splits = false, bool chain = false, bool corrodes = false, bool obscures = false,
+            bool breaksShields = false, bool groundsFlying = false, bool silences = false,
+            bool manaBurn = false, bool rhythmicPulses = false, bool prePull = false, bool absorbsMana = false)
         {
             return new ResolvedElementProfile
             {
@@ -383,7 +541,14 @@ namespace MagicWorld.Magic.Core
                 SplitsOnCast = splits,
                 ChainLightning = chain,
                 CorrodesBlocks = corrodes,
-                ObscuresVision = obscures
+                ObscuresVision = obscures,
+                BreaksShields = breaksShields,
+                GroundsFlyingTargets = groundsFlying,
+                SilencesTarget = silences,
+                UnquenchableManaBurn = manaBurn,
+                EmitsRhythmicPulses = rhythmicPulses,
+                PreImpactPull = prePull,
+                AbsorbsManaOnBlock = absorbsMana
             };
         }
         public static FluxVisualArchetype ResolveFluxArchetype(MagicElement baseElem, ElementalFusion fusion)

@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Vulcan
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 2
+  fusionType: 7
+  shaderFamily: 1
+  surfaceBaseColor: {r: 0.18039216, g: 0.10980392, b: 0.09411765, a: 1}
+  surfaceShadowColor: {r: 0.07058824, g: 0.03529412, b: 0.02745098, a: 1}
+  surfaceAccentHdrColor: {r: 6.5, g: 0.3757353, b: 0, a: 1}
+  crackOrWobbleIntensity: 1.35
+  suppressPointLight: 0
+  shellHdrColor: {r: 5.5, g: 0.24054265, b: 0, a: 1}
+  coreHdrColor: {r: 2.5, g: 1.5095686, b: 0.082761906, a: 1}
+  lightColor: {r: 1, g: 0.3019608, b: 0, a: 1}
+  scrollSpeed: -1.8
+  noiseScale: 6.5
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 5201824252746928091, guid: 1a4af5dedfe286841a818e9ff44a9a88, type: 3}
+  fastSpinSpeed: 220
+  counterSpinSpeed: 280
+  spawnPunchScale: {x: 0.55, y: 0.55, z: 1.45}
+  spawnPunchDuration: 0.09

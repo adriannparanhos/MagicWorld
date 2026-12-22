@@ -13,10 +13,22 @@ MonoBehaviour:
   m_Name: EVP_Terra
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
   elementType: 3
-  shellHdrColor: {r: 2.4276583, g: 1.055478, b: 0.17795807, a: 1}
-  coreHdrColor: {r: 1.9, g: 1.5034662, b: 0.9107084, a: 1}
-  lightColor: {r: 0.8509804, g: 0.58431375, b: 0.23137255, a: 1}
-  scrollSpeed: -1.6
-  noiseScale: 14
+  fusionType: 0
+  shaderFamily: 1
+  surfaceBaseColor: {r: 0.47843137, g: 0.34509805, b: 0.21960784, a: 1}
+  surfaceShadowColor: {r: 0.22745098, g: 0.15686275, b: 0.09411765, a: 1}
+  surfaceAccentHdrColor: {r: 0, g: 0, b: 0, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 1
+  shellHdrColor: {r: 0.45759135, g: 0.23768318, b: 0.08443213, a: 1}
+  coreHdrColor: {r: 0.5520115, g: 0.32314324, b: 0.1499598, a: 1}
+  lightColor: {r: 0.54901963, g: 0.4, b: 0.24313726, a: 1}
+  scrollSpeed: -1.2
+  noiseScale: 5.5
   elementalParticlePrefab: {fileID: 0}
   impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 798910924389932930, guid: 3412893a5333ba7408b1a5ce8cea3844, type: 3}
+  fastSpinSpeed: 180
+  counterSpinSpeed: 320
+  spawnPunchScale: {x: 0.65, y: 0.65, z: 1.35}
+  spawnPunchDuration: 0.09

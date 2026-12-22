@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Quasar
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 7
+  fusionType: 20
+  shaderFamily: 4
+  surfaceBaseColor: {r: 0.015686275, g: 0.09411765, b: 0.14901961, a: 1}
+  surfaceShadowColor: {r: 0.003921569, g: 0.03137255, b: 0.0627451, a: 1}
+  surfaceAccentHdrColor: {r: 0, g: 5.0929966, b: 6.5, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 0, g: 5.4847655, b: 7, a: 1}
+  coreHdrColor: {r: 2.6, g: 2.6, b: 2.6, a: 1}
+  lightColor: {r: 0.2, g: 0.9254902, b: 1, a: 1}
+  scrollSpeed: -3.8
+  noiseScale: 9
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 2215962176204268171, guid: 279e3660ecc604e4db13184d3a0ac6f4, type: 3}
+  fastSpinSpeed: 520
+  counterSpinSpeed: 760
+  spawnPunchScale: {x: 0.34, y: 0.34, z: 1.85}
+  spawnPunchDuration: 0.07

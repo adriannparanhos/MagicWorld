@@ -13,6 +13,13 @@ MonoBehaviour:
   m_Name: EVP_Ignis
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
   elementType: 2
+  fusionType: 0
+  shaderFamily: 0
+  surfaceBaseColor: {r: 1, g: 0.27058825, b: 0, a: 1}
+  surfaceShadowColor: {r: 0.5019608, g: 0.09411765, b: 0, a: 1}
+  surfaceAccentHdrColor: {r: 4, g: 1.2741873, b: 0.06398517, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
   shellHdrColor: {r: 6, g: 0.35706744, b: 0, a: 1}
   coreHdrColor: {r: 2.2, g: 1.9717927, b: 0.95513815, a: 1}
   lightColor: {r: 1, g: 0.41568628, b: 0.101960786, a: 1}
@@ -20,3 +27,8 @@ MonoBehaviour:
   noiseScale: 10
   elementalParticlePrefab: {fileID: 0}
   impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 442664057789341635, guid: 7e6cefc44cf227441997d7d305ecc4cf, type: 3}
+  fastSpinSpeed: 540
+  counterSpinSpeed: 240
+  spawnPunchScale: {x: 0.35, y: 0.35, z: 1.75}
+  spawnPunchDuration: 0.08

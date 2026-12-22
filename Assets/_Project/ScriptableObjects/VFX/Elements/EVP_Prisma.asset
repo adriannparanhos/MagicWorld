@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Prisma
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 5
+  fusionType: 4
+  shaderFamily: 3
+  surfaceBaseColor: {r: 0.9490196, g: 0.53333336, b: 1, a: 1}
+  surfaceShadowColor: {r: 0.28235295, g: 0.65882355, b: 1, a: 1}
+  surfaceAccentHdrColor: {r: 5, g: 5, b: 5, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 5.4, g: 1.0509362, b: 4.930733, a: 1}
+  coreHdrColor: {r: 1.7889706, g: 2.4, b: 2.4, a: 1}
+  lightColor: {r: 1, g: 0.54901963, b: 0.96862745, a: 1}
+  scrollSpeed: -3.4
+  noiseScale: 8.5
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 8548803165210131799, guid: 1c847820b7d35aa46b0fe9ed3fbfc7f4, type: 3}
+  fastSpinSpeed: 840
+  counterSpinSpeed: 300
+  spawnPunchScale: {x: 0.26, y: 0.26, z: 1.95}
+  spawnPunchDuration: 0.07

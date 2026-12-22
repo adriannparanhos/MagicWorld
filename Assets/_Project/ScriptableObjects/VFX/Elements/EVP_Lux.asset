@@ -13,10 +13,22 @@ MonoBehaviour:
   m_Name: EVP_Lux
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
   elementType: 5
+  fusionType: 0
+  shaderFamily: 0
+  surfaceBaseColor: {r: 1, g: 0.84313726, b: 0, a: 1}
+  surfaceShadowColor: {r: 0.6509804, g: 0.4862745, b: 0, a: 1}
+  surfaceAccentHdrColor: {r: 5, g: 4.523307, b: 1.8312634, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
   shellHdrColor: {r: 6, g: 4.0772552, b: 0, a: 1}
   coreHdrColor: {r: 2.5, g: 2.5, b: 1.8635108, a: 1}
   lightColor: {r: 1, g: 0.89411765, b: 0.3019608, a: 1}
-  scrollSpeed: -3.2
+  scrollSpeed: -3.4
   noiseScale: 9
   elementalParticlePrefab: {fileID: 0}
   impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 1072426583552683397, guid: 3e2054a401ac1b6429f2823fc3fc82bc, type: 3}
+  fastSpinSpeed: 760
+  counterSpinSpeed: 240
+  spawnPunchScale: {x: 0.24, y: 0.24, z: 2}
+  spawnPunchDuration: 0.07

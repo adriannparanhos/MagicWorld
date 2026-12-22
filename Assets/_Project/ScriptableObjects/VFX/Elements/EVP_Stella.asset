@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Stella
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 7
+  fusionType: 11
+  shaderFamily: 4
+  surfaceBaseColor: {r: 1, g: 0.6666667, b: 0.13333334, a: 1}
+  surfaceShadowColor: {r: 0.5411765, g: 0.26666668, b: 0, a: 1}
+  surfaceAccentHdrColor: {r: 6, g: 4.4724264, b: 0.79721, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 6.5, g: 2.6128561, b: 0.1039759, a: 1}
+  coreHdrColor: {r: 2.5, g: 2.325277, b: 1.5095686, a: 1}
+  lightColor: {r: 1, g: 0.73333335, b: 0.2, a: 1}
+  scrollSpeed: -2.8
+  noiseScale: 10
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 161297359634947615, guid: f167e5b56504dd34cbb9e4c389f33a58, type: 3}
+  fastSpinSpeed: 460
+  counterSpinSpeed: 560
+  spawnPunchScale: {x: 0.46, y: 0.46, z: 1.6}
+  spawnPunchDuration: 0.09

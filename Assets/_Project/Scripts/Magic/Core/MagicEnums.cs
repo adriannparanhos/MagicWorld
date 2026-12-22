@@ -105,4 +105,29 @@ namespace MagicWorld.Magic.Core
         Singularity = 3, // Buraco Negro / Esfera preta + disco de acreção
         Eruption = 4     // Picos/cristais emergindo do chão + fumaça/brasas
     }
+
+    /// <summary>Catalisador Universal do 3º Elemento em magias de 3º Círculo (modifica a lei física da fusão).</summary>
+    public enum ThirdCircleCatalyst : byte
+    {
+        None = 0,
+        Volatile = 1,    // + Ignis: explosão secundária em cadeia
+        Spread = 2,      // + Aqua: +50% raio/espalhamento de superfície
+        Colossal = 3,    // + Terra: massa/escala colossal + obstáculo/cratera
+        Cyclonic = 4,    // + Ventus: velocidade/vórtice ciclônico que levanta alvos
+        Refractory = 5,  // + Lux: refração em 3 feixes perfurantes em estrela
+        Cursed = 6,      // + Umbra: maldição de dreno de mana + silêncio breve
+        Collapse = 7     // + Gravis: colapso/implosão gravitacional no impacto
+    }
+
+    /// <summary>6 Cataclismos Triplos Icônicos (combinações lendárias ordem-independentes de 3 elementos).</summary>
+    public enum TripleCataclysm : byte
+    {
+        None = 0,
+        Cataclysmus = 1, // Ignis + Terra + Gravis (Chuva de Meteoros de Magma)
+        Aurora = 2,      // Aqua + Ventus + Lux (Tempestade Glacial Refratária)
+        Supernova = 3,   // Ignis + Ventus + Lux (Explosão Solar Ciclônica)
+        Singularis = 4,  // Umbra + Gravis + Lux (Eclipse de Buraco Negro)
+        Miasma = 5,      // Aqua + Terra + Umbra (Pântano Ácido)
+        Monolith = 6     // Terra + Ventus + Gravis (Tornado de Rochas)
+    }
 }

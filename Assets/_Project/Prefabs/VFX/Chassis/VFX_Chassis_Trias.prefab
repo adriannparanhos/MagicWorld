@@ -199,8 +199,8 @@ TrailRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 5419389145832236374}
   m_Enabled: 1
-  m_CastShadows: 1
-  m_ReceiveShadows: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 0
   m_DynamicOccludee: 1
   m_StaticShadowCaster: 0
   m_MotionVectors: 0
@@ -341,6 +341,37 @@ Transform:
   - {fileID: 7954822744942063120}
   m_Father: {fileID: 4967232591252079602}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &8413862860393160843
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4948309762958498341}
+  m_Layer: 0
+  m_Name: VisualRoot
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4948309762958498341
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8413862860393160843}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 4967232591252079602}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &8460016941487820627
 GameObject:
   m_ObjectHideFlags: 0
@@ -371,6 +402,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
+  - {fileID: 4948309762958498341}
   - {fileID: 4866989943107872602}
   - {fileID: 1993321537401198163}
   - {fileID: 3064227979740264077}
@@ -389,12 +421,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 62906119c104c7f408d2f57767105238, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ModularSpellVfxController
+  visualRoot: {fileID: 4948309762958498341}
+  defaultFallbackVisual: {fileID: 5242424426492313056}
   coreRenderer: {fileID: 5232695621000227289}
   shellRenderer: {fileID: 3253125527477744092}
   trailRenderer: {fileID: 7525600914818927845}
   pointLight: {fileID: 1378475998533966116}
   elementalSlot: {fileID: 3064227979740264077}
   trailFadeDelay: 0.3
+  axialSpinSpeed: 0
 --- !u!1001 &4900405593013649585
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -448,11 +483,19 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -1646962306644807315, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
+      propertyPath: m_ReceiveShadows
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -1646962306644807315, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
       objectReference: {fileID: 2100000, guid: 054f386fc6aa76a49b24cbae3da36a8a, type: 2}
     - target: {fileID: 909718453619747176, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
       propertyPath: m_CastShadows
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 909718453619747176, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
+      propertyPath: m_ReceiveShadows
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 909718453619747176, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
@@ -481,5 +524,10 @@ Transform:
 --- !u!23 &5232695621000227289 stripped
 MeshRenderer:
   m_CorrespondingSourceObject: {fileID: 909718453619747176, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
+  m_PrefabInstance: {fileID: 4900405593013649585}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &5242424426492313056 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 2eeef5cf29e64264496e436e699b9845, type: 3}
   m_PrefabInstance: {fileID: 4900405593013649585}
   m_PrefabAsset: {fileID: 0}

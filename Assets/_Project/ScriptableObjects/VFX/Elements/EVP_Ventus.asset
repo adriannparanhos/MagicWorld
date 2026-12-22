@@ -13,6 +13,13 @@ MonoBehaviour:
   m_Name: EVP_Ventus
   m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
   elementType: 4
+  fusionType: 0
+  shaderFamily: 0
+  surfaceBaseColor: {r: 0.54901963, g: 1, b: 0.9098039, a: 1}
+  surfaceShadowColor: {r: 0.22745098, g: 0.6509804, b: 0.58431375, a: 1}
+  surfaceAccentHdrColor: {r: 1.6776208, g: 3.5, b: 3.0497851, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
   shellHdrColor: {r: 1.3112535, g: 5, b: 4.034762, a: 1}
   coreHdrColor: {r: 2.2, g: 2.2, b: 2.2, a: 1}
   lightColor: {r: 0.54901963, g: 1, b: 0.9098039, a: 1}
@@ -20,3 +27,8 @@ MonoBehaviour:
   noiseScale: 7.5
   elementalParticlePrefab: {fileID: 0}
   impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 3742654516583085175, guid: c449f61b54ff99c4688e56a8db714897, type: 3}
+  fastSpinSpeed: 900
+  counterSpinSpeed: 300
+  spawnPunchScale: {x: 0.3, y: 0.3, z: 1.85}
+  spawnPunchDuration: 0.07

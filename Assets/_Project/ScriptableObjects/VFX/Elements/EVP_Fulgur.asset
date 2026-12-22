@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Fulgur
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 5
+  fusionType: 16
+  shaderFamily: 0
+  surfaceBaseColor: {r: 0.3019608, g: 0.5803922, b: 1, a: 1}
+  surfaceShadowColor: {r: 0.09411765, g: 0.2509804, b: 0.6509804, a: 1}
+  surfaceAccentHdrColor: {r: 3.9248781, g: 5.5574527, b: 6.5, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 0.51949507, g: 2.0729682, b: 7, a: 1}
+  coreHdrColor: {r: 2.8, g: 2.8, b: 2.8, a: 1}
+  lightColor: {r: 0.36862746, g: 0.63529414, b: 1, a: 1}
+  scrollSpeed: -4.5
+  noiseScale: 11
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 1410018896087470210, guid: 0d9c40bbfc774754aa767d608aa672fc, type: 3}
+  fastSpinSpeed: 1200
+  counterSpinSpeed: 360
+  spawnPunchScale: {x: 0.2, y: 0.2, z: 2.2}
+  spawnPunchDuration: 0.06

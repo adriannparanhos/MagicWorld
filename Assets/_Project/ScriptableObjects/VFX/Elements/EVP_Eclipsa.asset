@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 17edd4554431b294189191f4d5e1e9e0, type: 3}
+  m_Name: EVP_Eclipsa
+  m_EditorClassIdentifier: Assembly-CSharp::MagicWorld.Magic.Visuals.ElementVisualProfile
+  elementType: 6
+  fusionType: 19
+  shaderFamily: 4
+  surfaceBaseColor: {r: 0.07058824, g: 0.039215688, b: 0.015686275, a: 1}
+  surfaceShadowColor: {r: 0.019607844, g: 0.007843138, b: 0.003921569, a: 1}
+  surfaceAccentHdrColor: {r: 5.8, g: 1.4279681, b: 0.03251127, a: 1}
+  crackOrWobbleIntensity: 0
+  suppressPointLight: 0
+  shellHdrColor: {r: 6.4, g: 1.575689, b: 0.03587451, a: 1}
+  coreHdrColor: {r: 2.3, g: 1.8199854, b: 1.0368074, a: 1}
+  lightColor: {r: 1, g: 0.6, b: 0.13333334, a: 1}
+  scrollSpeed: -2.5
+  noiseScale: 11
+  elementalParticlePrefab: {fileID: 0}
+  impactVfxPrefab: {fileID: 0}
+  triasVisualPrefab: {fileID: 2000021177015678177, guid: d1a1e1812ffd6e14ba7eb700688e16eb, type: 3}
+  fastSpinSpeed: 620
+  counterSpinSpeed: 300
+  spawnPunchScale: {x: 0.38, y: 0.38, z: 1.7}
+  spawnPunchDuration: 0.08
