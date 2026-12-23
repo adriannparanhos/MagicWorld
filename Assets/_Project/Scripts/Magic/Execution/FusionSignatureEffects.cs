@@ -341,6 +341,11 @@ namespace MagicWorld.Magic.Execution
             diskOuter.transform.localRotation = Quaternion.Euler(22f, 0f, 12f);
             diskEclipse.transform.localRotation = Quaternion.Euler(-26f, 30f, -18f);
 
+            // Lente gravitacional colossal no disco de acreção + detritos de terreno sendo sugados!
+            GameObject lensSphere = EnvironmentalReactionHub.SpawnLensingDistortion(
+                root.transform, corePos, scale: 12.5f, ringHdrColor: new Color(2.8f, 0.7f, 5.2f, 1f), strength: 0.14f, swirlSpeed: 5.5f, duration: 0f);
+            EnvironmentalReactionHub.SpawnOrbitingTerrainDebris(corePos, 11.5f, count: 16, duration: 2.75f, explodeOutward: false);
+
             const float activeDur = 2.8f;
             float elapsed = 0f;
             float tickTimer = 0f;

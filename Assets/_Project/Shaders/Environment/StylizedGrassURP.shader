@@ -59,6 +59,10 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                 half _ShadowStrength;
             CBUFFER_END
 
+            // Campos globais de magias em tempo real (EnvironmentalReactionHub — 100% na GPU)
+            float4 _SpellFieldPos[4];    // xyz = pos, w = radius
+            float4 _SpellFieldParams[4]; // x = forceSign (+push / -pull), y = tintType (1=burn,2=freeze,3=mud,4=void), z = intensity
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -117,6 +121,24 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                 worldPos.z += windDir.y * displacement;
                 worldPos.y -= abs(displacement) * 0.25;
 
+                // Interação física com campos de magia ativos (Ventus dobra p/ fora, Gravis/Nihil curva p/ o centro!)
+                [unroll]
+                for (int fi = 0; fi < 4; fi++)
+                {
+                    float fRadius = _SpellFieldPos[fi].w;
+                    float fIntensity = _SpellFieldParams[fi].z;
+                    if (fRadius > 0.01 && fIntensity > 0.01)
+                    {
+                        float2 toGrass = worldPos.xz - _SpellFieldPos[fi].xz;
+                        float dist = length(toGrass) + 0.0001;
+                        float atten = saturate(1.0 - dist / fRadius) * fIntensity;
+                        float2 dirXZ = toGrass / dist;
+                        float pushPull = _SpellFieldParams[fi].x * atten * 0.65 * heightWeight;
+                        worldPos.xz += dirXZ * pushPull;
+                        worldPos.y -= abs(pushPull) * 0.35;
+                    }
+                }
+
                 OUT.worldPos = worldPos;
                 OUT.positionHCS = TransformWorldToHClip(worldPos);
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
@@ -140,6 +162,24 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
 
                 half3 flowerColor = lerp(_FlowerColorA.rgb, _FlowerColorB.rgb, step(0.5, patchNoise));
                 half3 albedo = lerp(grassColor, flowerColor, saturate(IN.color.g));
+
+                // Reação visual elemental na grama (Queimada, Congelada, Lama/Ácido, Vazio)
+                [unroll]
+                for (int ti = 0; ti < 4; ti++)
+                {
+                    float r = _SpellFieldPos[ti].w;
+                    float inten = _SpellFieldParams[ti].z;
+                    float tType = _SpellFieldParams[ti].y;
+                    if (r > 0.01 && inten > 0.01 && tType > 0.5)
+                    {
+                        float d = length(IN.worldPos.xz - _SpellFieldPos[ti].xz);
+                        float mask = saturate(1.0 - d / r) * inten;
+                        if (tType < 1.5)      albedo = lerp(albedo, lerp(half3(0.08, 0.05, 0.04), half3(1.4, 0.35, 0.05), saturate(IN.color.r)), mask * 0.85);
+                        else if (tType < 2.5) albedo = lerp(albedo, half3(0.75, 0.93, 1.0), mask * 0.85);
+                        else if (tType < 3.5) albedo = lerp(albedo, half3(0.24, 0.20, 0.12), mask * 0.80);
+                        else                  albedo = lerp(albedo, half3(0.12, 0.06, 0.18), mask * 0.80);
+                    }
+                }
 
                 float3 normalWS = normalize(IN.normalWS);
                 Light mainLight = GetMainLight(IN.shadowCoord);

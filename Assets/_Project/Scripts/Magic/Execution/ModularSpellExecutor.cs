@@ -1935,6 +1935,8 @@ namespace MagicWorld.Magic.Execution
 
                 // Executa assinaturas exclusivas das 21 Fusões + Catalisador do 3º Elemento + 6 Cataclismos Triplos
                 FusionSignatureEffects.ExecuteImpactSignatures(pos, _axisDir, _profile, _owner, _executor);
+                // Interação ambiental universal (GPU grass bend/tint + lensing/heat distortion + detritos orbitais do terreno)
+                EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(pos, Mathf.Max(3.5f, explodeRadius * 1.6f), _profile);
 
                 bool isOwner = !NetworkAuthorityContext.IsOnline ||
                                (_owner != null && _owner.GetComponent<Fusion.NetworkObject>() != null && _owner.GetComponent<Fusion.NetworkObject>().HasStateAuthority) ||

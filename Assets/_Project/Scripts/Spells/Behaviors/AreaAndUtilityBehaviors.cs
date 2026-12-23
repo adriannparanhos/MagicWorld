@@ -1,7 +1,6 @@
 using MagicWorld.Audio;
 using MagicWorld.Combat;
 using MagicWorld.Core;
-using MagicWorld.Spells.Compositional;
 using MagicWorld.Spells.Lua;
 using MagicWorld.Spells.Sculpture;
 using UnityEngine;
@@ -44,7 +43,7 @@ namespace MagicWorld.Spells.Behaviors
             _hasExploded = true;
             Vector3 pos = transform.position;
             _ctx.DealAreaDamage(pos, _ctx.Blueprint.radius, _ctx.Blueprint.damage, pushForce: 13f);
-            CompositionalSpellExecutor.SpawnBurstVisual(pos, _ctx.Blueprint.radius * 0.85f, _ctx.EffectColor, _ctx.BaseUrpMaterial);
+            MagicWorld.ArcaneLanguage.ArcaneCombatUtils.SpawnBurst(pos, _ctx.Blueprint.radius * 0.85f, _ctx.EffectColor, _ctx.BaseUrpMaterial);
             AudioController.PlayClip3D(_ctx.ExplosionClip, pos, 0.95f);
         }
     }

@@ -28,6 +28,10 @@ MonoBehaviour:
   elementalParticlePrefab: {fileID: 0}
   impactVfxPrefab: {fileID: 0}
   triasVisualPrefab: {fileID: 1512558439053015436, guid: fdd35b54ca146f04f8238c3f0dde894c, type: 3}
+  impactArchetype: 6
+  particleTexture: {fileID: 2800000, guid: d9f83aa828567b4469758db8dd76ce32, type: 3}
+  particleAdditiveBlend: 1
+  hasPersistentAftermath: 0
   fastSpinSpeed: 420
   counterSpinSpeed: 520
   spawnPunchScale: {x: 0.42, y: 0.42, z: 1.6}

@@ -13,6 +13,9 @@ namespace MagicWorld.Magic.Visuals
         // ==================== 0. IMPACTO / EXPLOSÃO + CÚPULA DE CHOQUE ====================
         public static void SpawnImpactExplosion(ResolvedElementProfile prof, Vector3 pos, float scale = 1.0f, bool withShockwaveDome = false)
         {
+            // Pilha de Impacto Anime em 5 Camadas (Flash + Luz + Cúpula HDR + 2 Anéis de Choque + Pilar pro Céu + Faíscas + Pós-efeito + Post-FX Punch)
+            AnimeImpactFX.SpawnFiveLayerExplosion(prof, pos, scale, isHeavyOrFusion: withShockwaveDome || (prof != null && prof.IsFusion));
+
             ElementVisualStyle style = ElementVisualStyle.FromProfile(prof);
             SpellVfxLibrary lib = SpellVfxLibrary.Load();
             GameObject prefab = lib != null ? lib.GetHitPrefab(prof) : null;
@@ -90,6 +93,9 @@ namespace MagicWorld.Magic.Visuals
         // ==================== 0.5 BRILHO DE CONJURAÇÃO & ACERTO EM INIMIGO (POOLED FREE QUICK EFFECTS) ====================
         public static void SpawnCastMuzzleFlash(ResolvedElementProfile prof, Vector3 pos, Vector3 dir)
         {
+            // Disparo Boca de Canhão Arcana (Círculo Mágico + 2 Anéis de Pressão + Flash de Luz no mago)
+            AnimeImpactFX.SpawnArcaneCannonMuzzle(prof, pos, dir);
+
             SpellVfxLibrary lib = SpellVfxLibrary.Load();
             if (lib == null || lib.quickMuzzleFlashPrefab == null) return;
             Quaternion rot = dir.sqrMagnitude > 0.001f ? Quaternion.LookRotation(dir.normalized, Vector3.up) : Quaternion.identity;

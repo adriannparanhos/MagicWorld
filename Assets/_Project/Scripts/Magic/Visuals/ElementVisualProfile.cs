@@ -12,6 +12,17 @@ namespace MagicWorld.Magic.Visuals
         Void = 4
     }
 
+    public enum ImpactArchetype : byte
+    {
+        FireballBurst = 0,     // Explosão de fogo em camadas + fumaça/brasas (Ignis, Vulcan, Inferna, Cineris, Stella)
+        WindCyclone = 1,       // Turbilhão espiral de vento (Ventus, Vortex, Arena, Nebula)
+        EarthRupture = 2,      // Coroa de rochas saltando do chão + poeira baixa (Terra, Seismos, Obside, Monolith)
+        LiquidSplash = 3,      // Coroa de respingo líquido/lama em arco (Aqua, Lutum, Venenum, Abyssus, Miasma)
+        IceShatter = 4,        // Estacas de gelo/cristal brotando + flocos (Glacies, Crysta)
+        SkyPillar = 5,         // Pilar vertical pro céu (Lux, Solis, Fulgur, Prisma, Quasar, Aurora)
+        GravityImplosion = 6   // Anéis puxando para dentro + núcleo escuro + distorção (Gravis, Nihil, Umbra, Vacuus, Eclipsa, Singularis)
+    }
+
     /// <summary>
     /// Perfil visual modular por elemento/fusão (Camada 2) para o chassi VFX_Chassis_Trias e derivados.
     /// Suporta 5 famílias de shader estilizado (Energy, Solid, Viscous, Crystal, Void),
@@ -55,6 +66,12 @@ namespace MagicWorld.Magic.Visuals
 
         [Header("TRIAS Elemental Visual")]
         public GameObject triasVisualPrefab;
+
+        [Header("Custom Impact & Particle Appearance (100% Editable)")]
+        public ImpactArchetype impactArchetype = ImpactArchetype.FireballBurst;
+        public Texture2D particleTexture;
+        public bool particleAdditiveBlend = true;
+        public bool hasPersistentAftermath = false;
 
         [Header("Secondary Motion")]
         public float fastSpinSpeed = 540f;

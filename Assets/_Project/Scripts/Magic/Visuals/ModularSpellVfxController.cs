@@ -40,6 +40,10 @@ namespace MagicWorld.Magic.Visuals
         [Header("Impact Fade Settings")]
         [SerializeField] private float trailFadeDelay = 0.38f;
 
+        [Header("Anime Power Presence (Scale & Flight Mach Rings)")]
+        [SerializeField] private float visualScaleMultiplier = 1.55f;
+        [SerializeField] private float machRingInterval = 0.11f;
+
         [Header("Fallback Local Z Spin (Never Overrides Parent Forward)")]
         [SerializeField] private float axialSpinSpeed = 0f;
 
@@ -48,9 +52,11 @@ namespace MagicWorld.Magic.Visuals
         private MaterialPropertyBlock _trailMpb;
         private ElementVisualProfile _activeProfile;
         private GameObject _activeVisualInstance;
+        private GameObject _activeLensingHalo;
         private SpellElementVisualBinding _activeBinding;
         private Coroutine _punchCoroutine;
         private bool _isFadingOut;
+        private float _machRingTimer;
 
         public Transform VisualRoot => visualRoot;
         public GameObject DefaultFallbackVisual => defaultFallbackVisual;
@@ -85,6 +91,18 @@ namespace MagicWorld.Magic.Visuals
             if (_isFadingOut || _activeProfile == null) return;
 
             float dt = Time.deltaTime;
+
+            // Anéis supersônicos (Mach Rings) rasgando o ar durante o voo
+            if (Application.isPlaying && machRingInterval > 0.02f)
+            {
+                _machRingTimer -= dt;
+                if (_machRingTimer <= 0f)
+                {
+                    _machRingTimer = machRingInterval;
+                    Color ringCol = _activeProfile.suppressPointLight ? _activeProfile.surfaceBaseColor * 1.4f : _activeProfile.shellHdrColor * 0.85f;
+                    AnimeImpactFX.SpawnFlightMachRing(transform.position, transform.forward, ringCol, visualScaleMultiplier * 0.72f);
+                }
+            }
             if (_activeBinding != null)
             {
                 if (_activeBinding.fastSpinTargets != null && !Mathf.Approximately(_activeProfile.fastSpinSpeed, 0f))
@@ -247,10 +265,16 @@ namespace MagicWorld.Magic.Visuals
             if (_trailMpb == null) _trailMpb = new MaterialPropertyBlock();
 
             // Limpa qualquer visual anterior dentro de VisualRoot (suporta pooling/reuso)
+            if (_activeLensingHalo != null)
+            {
+                EnvironmentalReactionHub.ReturnLensing(_activeLensingHalo);
+                _activeLensingHalo = null;
+            }
             ClearChildren(vRoot);
             _activeVisualInstance = null;
             _activeBinding = null;
-            vRoot.localScale = Vector3.one;
+            _machRingTimer = 0.04f;
+            vRoot.localScale = Vector3.one * visualScaleMultiplier;
 
             // 1. Visual específico do elemento OU fallback padrão (SM_Trias_Chassis)
             if (profile.triasVisualPrefab != null)
@@ -280,12 +304,14 @@ namespace MagicWorld.Magic.Visuals
                 ApplyCoreBlock(coreRenderer, profile);
             }
 
-            // 2. TrailRenderer (MaterialPropertyBlock + gradiente suave startColor -> endColor)
+            // 2. TrailRenderer (MaterialPropertyBlock + gradiente suave startColor -> endColor + cauda grossa anime)
             if (trailRenderer != null)
             {
                 trailRenderer.enabled = true;
                 trailRenderer.shadowCastingMode = ShadowCastingMode.Off;
                 trailRenderer.receiveShadows = false;
+                trailRenderer.widthMultiplier = Mathf.Max(trailRenderer.widthMultiplier, 0.65f);
+                trailRenderer.time = Mathf.Max(trailRenderer.time, 0.34f);
                 trailRenderer.emitting = true;
                 trailRenderer.Clear();
 
@@ -329,7 +355,19 @@ namespace MagicWorld.Magic.Visuals
                 }
             }
 
-            // 5. Scale Punch no Spawn (VisualRoot)
+            // 5. Distorção Gravitacional ao vivo em voo para Gravis, Nihil, Quasar, Stella e Vacuus
+            bool needsFlightLensing = profile.elementType == MagicElement.Gravis
+                || profile.fusionType == ElementalFusion.Nihil
+                || profile.fusionType == ElementalFusion.Quasar
+                || profile.fusionType == ElementalFusion.Stella
+                || profile.fusionType == ElementalFusion.Vacuus;
+            if (needsFlightLensing)
+            {
+                _activeLensingHalo = EnvironmentalReactionHub.SpawnLensingDistortion(
+                    vRoot, vRoot.position, scale: 1.85f, ringHdrColor: profile.shellHdrColor, strength: 0.085f, swirlSpeed: 5.0f, duration: 0f);
+            }
+
+            // 6. Scale Punch no Spawn (VisualRoot)
             if (Application.isPlaying && gameObject.activeInHierarchy && profile.spawnPunchDuration > 0.001f)
             {
                 _punchCoroutine = StartCoroutine(SpawnPunchRoutine(vRoot, profile.spawnPunchScale, profile.spawnPunchDuration));
@@ -370,6 +408,11 @@ namespace MagicWorld.Magic.Visuals
                     {
                         psr.shadowCastingMode = ShadowCastingMode.Off;
                         psr.receiveShadows = false;
+                        if (profile.particleTexture != null)
+                        {
+                            Color pCol = profile.particleAdditiveBlend ? profile.shellHdrColor * 0.7f : profile.surfaceBaseColor;
+                            AnimeImpactFX.ApplyParticleVisualBlock(psr, pCol, profile.particleTexture);
+                        }
                     }
                     ps.Clear(true);
                     ps.Play(true);
@@ -457,17 +500,19 @@ namespace MagicWorld.Magic.Visuals
         private IEnumerator SpawnPunchRoutine(Transform target, Vector3 startScale, float duration)
         {
             if (target == null) yield break;
-            target.localScale = startScale;
+            Vector3 targetScale = Vector3.one * visualScaleMultiplier;
+            Vector3 punchStart = startScale * visualScaleMultiplier;
+            target.localScale = punchStart;
             float elapsed = 0f;
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = 1f - (1f - t) * (1f - t);
-                target.localScale = Vector3.LerpUnclamped(startScale, Vector3.one, eased);
+                target.localScale = Vector3.LerpUnclamped(punchStart, targetScale, eased);
                 yield return null;
             }
-            target.localScale = Vector3.one;
+            target.localScale = targetScale;
             _punchCoroutine = null;
         }
 
@@ -516,6 +561,11 @@ namespace MagicWorld.Magic.Visuals
             if (shellRenderer != null) shellRenderer.enabled = false;
             if (pointLight != null) pointLight.enabled = false;
             if (trailRenderer != null) trailRenderer.emitting = false;
+            if (_activeLensingHalo != null)
+            {
+                EnvironmentalReactionHub.ReturnLensing(_activeLensingHalo);
+                _activeLensingHalo = null;
+            }
 
             // Garante parada limpa de todas as partículas (incluindo ElementalSlot) mantendo partículas vivas em World Space
             ParticleSystem[] allParticles = GetComponentsInChildren<ParticleSystem>(true);

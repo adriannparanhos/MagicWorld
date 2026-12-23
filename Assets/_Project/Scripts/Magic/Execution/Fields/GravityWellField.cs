@@ -133,6 +133,9 @@ namespace MagicWorld.Magic.Execution.Fields
                 float a = (i / (float)segs) * Mathf.PI * 2f;
                 lr.SetPosition(i, new Vector3(Mathf.Cos(a) * ringRadius, 0f, Mathf.Sin(a) * ringRadius));
             }
+
+            // Distorção gravitacional contínua do disco de acreção (_CameraOpaqueTexture)
+            EnvironmentalReactionHub.SpawnLensingDistortion(_singularityVisualRoot, _singularityVisualRoot.position, coreRadius * 4.2f, hdrColor, strength: 0.11f, swirlSpeed: 4.5f, duration: 0f);
         }
 
         private void Update()
@@ -160,6 +163,8 @@ namespace MagicWorld.Magic.Execution.Fields
                 {
                     _ripTimer = DebrisRipInterval;
                     TryRipTerrainDebris(center);
+                    EnvironmentalReactionHub.RegisterField(center, _radius * 1.25f, forceSign: -1.5f, tintType: 4f, duration: 0.65f);
+                    EnvironmentalReactionHub.SpawnOrbitingTerrainDebris(center, _radius * 0.75f, count: 2, duration: 1.4f, explodeOutward: false);
                 }
                 StepOrbitingDebrisSpiral(center, dt);
             }
