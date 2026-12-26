@@ -62,9 +62,9 @@ namespace MagicWorld.Magic.Execution.Fields
         {
             _profile = profile;
             _owner = owner;
-            _radius = Mathf.Clamp(radius, 2.5f, 18f);
-            _strength = Mathf.Max(2f, strength);
-            _eventHorizonRadius = Mathf.Clamp(_radius * 0.20f, 0.85f, 2.2f);
+            _radius = Mathf.Clamp(radius, 3.0f, 32f);
+            _strength = Mathf.Max(6f, strength);
+            _eventHorizonRadius = Mathf.Clamp(_radius * 0.20f, 1.15f, 3.0f);
             _affectOwner = affectOwner;
             _isActive = true;
         }
@@ -85,57 +85,15 @@ namespace MagicWorld.Magic.Execution.Fields
 
             GameObject root = new GameObject("SingularityVisual");
             root.transform.SetParent(transform, false);
-            root.transform.localPosition = Vector3.up * 1.35f;
+            root.transform.localPosition = Vector3.up * Mathf.Clamp(coreRadius * 1.35f, 1.5f, 2.8f);
             _singularityVisualRoot = root.transform;
 
-            // Núcleo esférico preto sólido (Unlit preto puro)
-            GameObject core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            core.name = "EventHorizonCore";
-            Collider col = core.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            core.transform.SetParent(_singularityVisualRoot, false);
-            core.transform.localScale = Vector3.one * (coreRadius * 2f);
-            Renderer coreRenderer = core.GetComponent<Renderer>();
-            if (coreRenderer != null)
-            {
-                coreRenderer.sharedMaterial = SpellElementFlyweight.GetSharedUnlitMaterial();
-                SpellElementFlyweight.ApplyColorWithPropertyBlock(coreRenderer, Color.black, Color.black);
-                coreRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                coreRenderer.receiveShadows = false;
-            }
-
-            // Anel de energia / Fresnel cercando a singularidade
-            SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
-            Color ringColor = _profile != null ? _profile.PrimaryColor : new Color(0.55f, 0.12f, 0.95f, 1f);
-            Color hdrColor = fw != null ? fw.HdrCoreColor : ringColor * 2.2f;
-
-            GameObject ringGo = new GameObject("AccretionEnergyRing");
-            ringGo.transform.SetParent(_singularityVisualRoot, false);
-            ringGo.transform.localRotation = Quaternion.Euler(18f, 0f, 12f);
-            _accretionRing = ringGo.transform;
-
-            LineRenderer lr = ringGo.AddComponent<LineRenderer>();
-            lr.useWorldSpace = false;
-            lr.loop = true;
-            const int segs = 40;
-            lr.positionCount = segs;
-            lr.startWidth = 0.24f;
-            lr.endWidth = 0.24f;
-            lr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
-            lr.startColor = ringColor;
-            lr.endColor = hdrColor;
-            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            SpellElementFlyweight.ApplyColorWithPropertyBlock(lr, ringColor, hdrColor);
-
-            float ringRadius = coreRadius * 1.65f;
-            for (int i = 0; i < segs; i++)
-            {
-                float a = (i / (float)segs) * Mathf.PI * 2f;
-                lr.SetPosition(i, new Vector3(Mathf.Cos(a) * ringRadius, 0f, Mathf.Sin(a) * ringRadius));
-            }
-
-            // Distorção gravitacional contínua do disco de acreção (_CameraOpaqueTexture)
-            EnvironmentalReactionHub.SpawnLensingDistortion(_singularityVisualRoot, _singularityVisualRoot.position, coreRadius * 4.2f, hdrColor, strength: 0.11f, swirlSpeed: 4.5f, duration: 0f);
+            SingularityVisualBuilder.BuildSingularity(
+                _singularityVisualRoot, _profile, null,
+                baseRadius: coreRadius * 2.2f,
+                hoverHeight: 0f,
+                addGroundCircle: false,
+                compactMode: true);
         }
 
         private void Update()
@@ -169,6 +127,24 @@ namespace MagicWorld.Magic.Execution.Fields
                 StepOrbitingDebrisSpiral(center, dt);
             }
 
+            // Puxa projéteis visuais de FLUX (cortes de meia-lua, estacas de metralhadora) mesmo sem Collider!
+            if (!_orbitalDeflectMode)
+            {
+                float rSq = _radius * _radius;
+                for (int i = FluxLinearProjectileVisual.ActiveInstances.Count - 1; i >= 0; i--)
+                {
+                    FluxLinearProjectileVisual fp = FluxLinearProjectileVisual.ActiveInstances[i];
+                    if (fp == null) continue;
+                    Vector3 toC = center - fp.transform.position;
+                    if (toC.sqrMagnitude <= rSq)
+                    {
+                        float inv = Mathf.Clamp(_radius / Mathf.Max(1.0f, toC.magnitude), 0.8f, 3.5f);
+                        fp.ApplyGravityPull(center, _strength * inv * 3.2f, dt, _eventHorizonRadius);
+                        ProjectilesCurvedCount++;
+                    }
+                }
+            }
+
             int hitCount = Physics.OverlapSphereNonAlloc(center, _radius, _overlapBuffer, ~0, QueryTriggerInteraction.Collide);
             if (hitCount <= 0) return;
 
@@ -179,7 +155,7 @@ namespace MagicWorld.Magic.Execution.Fields
                 Collider col = _overlapBuffer[i];
                 if (col == null) continue;
 
-                // 1) Curvatura e consumo de projéteis modulares (Trias)
+                // 1) Curvatura e consumo de projéteis modulares (Trias — puxa inclusive projéteis do próprio conjurador quando não é escudo Orbis!)
                 ModularProjectileDriver modProj = col.GetComponentInParent<ModularProjectileDriver>();
                 if (modProj != null && modProj.IsClashActive)
                 {
@@ -206,7 +182,23 @@ namespace MagicWorld.Magic.Execution.Fields
                 // Em modo orbital (Orbis), foca apenas em curvar projéteis inimigos
                 if (_orbitalDeflectMode) continue;
 
-                // 3) Entidades / Jogadores (NetworkMagePlayer + PhysicsImpulseReceiver)
+                // 2B) Armadilhas (SpellTrap) e placas de escudo próximas também são arrastadas para o núcleo!
+                SpellTrap trap = col.GetComponentInParent<SpellTrap>();
+                if (trap != null && trap.IsArmed)
+                {
+                    int trapKey = trap.gameObject.GetHashCode();
+                    if (_processedFrameIds.Add(trapKey))
+                    {
+                        Vector3 toC = center - trap.transform.position;
+                        if (toC.magnitude <= _eventHorizonRadius)
+                            trap.TriggerTrap(center);
+                        else
+                            trap.transform.position += toC.normalized * (Mathf.Clamp(_strength * 0.45f, 4f, 18f) * dt);
+                    }
+                    continue;
+                }
+
+                // 3) Entidades / Jogadores (NetworkMagePlayer + PhysicsImpulseReceiver — INCLUINDO o próprio conjurador quando _affectOwner == true!)
                 CombatantIdentity combatant = col.GetComponentInParent<CombatantIdentity>();
                 if (combatant != null)
                 {
@@ -216,28 +208,28 @@ namespace MagicWorld.Magic.Execution.Fields
                     {
                         Vector3 toCenter = center - (combatant.transform.position + Vector3.up * 0.9f);
                         float dist = toCenter.magnitude;
-                        if (dist > 0.35f)
+                        if (dist > 1.35f)
                         {
-                            // Força composta em espiral orbital (atração radial + força tangencial perpendicular)
-                            float invDistFactor = Mathf.Clamp(_radius / Mathf.Max(1.0f, dist), 0.55f, 3.0f);
+                            // Sucção gravitacional intensa + espiral orbital (puxa de verdade no ar e no chão!)
+                            float invDistFactor = Mathf.Clamp(_radius / Mathf.Max(1.4f, dist), 0.75f, 3.6f);
                             Vector3 radialDir = toCenter / dist;
                             Vector3 tangentDir = Vector3.Cross(Vector3.up, radialDir);
                             if (tangentDir.sqrMagnitude < 0.001f) tangentDir = Vector3.right;
                             tangentDir.Normalize();
 
-                            Vector3 spiralAccel = radialDir * (_strength * invDistFactor) + tangentDir * (_strength * 0.95f);
+                            Vector3 spiralAccel = radialDir * (_strength * invDistFactor * 2.15f) + tangentDir * (_strength * 0.72f);
 
                             NetworkMagePlayer mage = combatant.GetComponent<NetworkMagePlayer>();
                             if (mage != null)
                             {
-                                mage.RequestApplyExternalPull(spiralAccel * dt * 8.5f);
+                                mage.RequestApplyExternalPull(spiralAccel * dt * 15.5f);
                                 EntitiesPulledCount++;
                             }
 
                             PhysicsImpulseReceiver imp = combatant.GetComponent<PhysicsImpulseReceiver>();
                             if (imp != null)
                             {
-                                imp.AddImpulse(spiralAccel * dt * 2.5f);
+                                imp.AddImpulse(spiralAccel * dt * 4.8f);
                                 EntitiesPulledCount++;
                             }
                         }
@@ -254,15 +246,15 @@ namespace MagicWorld.Magic.Execution.Fields
                     {
                         Vector3 toCenter = center - rb.worldCenterOfMass;
                         float dist = toCenter.magnitude;
-                        if (dist > 0.25f)
+                        if (dist > 0.35f)
                         {
-                            float invDistFactor = Mathf.Clamp(_radius / Mathf.Max(0.8f, dist), 0.5f, 3.5f);
+                            float invDistFactor = Mathf.Clamp(_radius / Mathf.Max(0.8f, dist), 0.7f, 4.0f);
                             Vector3 radialDir = toCenter / dist;
                             Vector3 tangentDir = Vector3.Cross(Vector3.up, radialDir);
                             if (tangentDir.sqrMagnitude < 0.001f) tangentDir = Vector3.right;
                             tangentDir.Normalize();
 
-                            rb.AddForce(radialDir * (_strength * invDistFactor * 1.9f) + tangentDir * (_strength * 1.35f), ForceMode.Acceleration);
+                            rb.AddForce(radialDir * (_strength * invDistFactor * 3.0f) + tangentDir * (_strength * 1.45f), ForceMode.Acceleration);
                             EntitiesPulledCount++;
                         }
                     }
@@ -307,8 +299,8 @@ namespace MagicWorld.Magic.Execution.Fields
                 bendDir = dirToCenter;
             }
 
-            float invDist = Mathf.Clamp(_radius / Mathf.Max(0.8f, dist), 0.6f, 3.2f);
-            Vector3 nextVel = (curVel + bendDir * (_strength * invDist * 2.4f * dt)).normalized * speed;
+            float invDist = Mathf.Clamp(_radius / Mathf.Max(0.8f, dist), 0.9f, 4.2f);
+            Vector3 nextVel = (curVel + bendDir * (_strength * invDist * 4.5f * dt)).normalized * speed;
             rb.linearVelocity = nextVel;
             proj.transform.rotation = Quaternion.LookRotation(nextVel.normalized, Vector3.up);
             ProjectilesCurvedCount++;
@@ -325,7 +317,7 @@ namespace MagicWorld.Magic.Execution.Fields
             Vector3 dir = _orbitalDeflectMode
                 ? Vector3.Cross(Vector3.up, -(toCenter / dist)).normalized
                 : (toCenter / dist);
-            Vector3 blended = Vector3.Lerp(proj.CurrentVelocity.normalized, dir, Mathf.Clamp01(dt * 4.5f)).normalized;
+            Vector3 blended = Vector3.Lerp(proj.CurrentVelocity.normalized, dir, Mathf.Clamp01(dt * 9.5f)).normalized;
             proj.DeflectOutward(blended);
             ProjectilesCurvedCount++;
         }
@@ -494,25 +486,73 @@ namespace MagicWorld.Magic.Execution.Fields
         }
 
         /// <summary>
-        /// Aplica implosão instantânea (inversão de Fragor quando profile.PullsObjects == true).
+        /// Aplica implosão gravitacional instantânea — puxa jogadores (incluindo o próprio conjurador por padrão!) e todas as magias/projéteis próximos!
         /// </summary>
-        public static void ApplyImplosionImpulse(Vector3 center, float radius, float strength, CombatantIdentity owner)
+        public static void ApplyImplosionImpulse(Vector3 center, float radius, float strength, CombatantIdentity owner, bool affectOwner = true)
         {
-            Collider[] hits = Physics.OverlapSphere(center, radius, ~0, QueryTriggerInteraction.Collide);
+            float effectiveRadius = Mathf.Max(radius, 6.0f);
+            HashSet<int> pulled = new HashSet<int>();
+            Collider[] hits = Physics.OverlapSphere(center, effectiveRadius, ~0, QueryTriggerInteraction.Collide);
             for (int i = 0; i < hits.Length; i++)
             {
-                CombatantIdentity target = hits[i].GetComponentInParent<CombatantIdentity>();
-                if (target == null || target == owner) continue;
+                Collider col = hits[i];
+                if (col == null) continue;
 
-                Vector3 toCenter = center - target.transform.position;
-                Vector3 pullDir = toCenter.sqrMagnitude > 0.01f ? toCenter.normalized : Vector3.down;
-                Vector3 impulse = pullDir * strength;
+                ModularProjectileDriver mp = col.GetComponentInParent<ModularProjectileDriver>();
+                if (mp != null && mp.IsClashActive && pulled.Add(mp.gameObject.GetHashCode()))
+                {
+                    Vector3 toC = center - mp.transform.position;
+                    if (toC.magnitude < 1.8f) mp.ShatterFromClash(center);
+                    else if (toC.sqrMagnitude > 0.01f) mp.DeflectOutward(toC.normalized);
+                    continue;
+                }
 
-                NetworkMagePlayer mage = target.GetComponent<NetworkMagePlayer>();
-                if (mage != null) mage.RequestApplyExternalPull(impulse);
+                SpellProjectile sp = col.GetComponentInParent<SpellProjectile>();
+                if (sp != null && pulled.Add(sp.gameObject.GetHashCode()))
+                {
+                    Vector3 toC = center - sp.transform.position;
+                    if (toC.sqrMagnitude > 0.01f) sp.DeflectOutward(toC.normalized);
+                    continue;
+                }
 
-                PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
-                if (imp != null) imp.AddImpulse(impulse);
+                CombatantIdentity target = col.GetComponentInParent<CombatantIdentity>();
+                if (target != null)
+                {
+                    if (!affectOwner && target == owner) continue;
+                    if (!pulled.Add(target.gameObject.GetHashCode())) continue;
+
+                    Vector3 toCenter = center - (target.transform.position + Vector3.up * 0.9f);
+                    float dist = toCenter.magnitude;
+                    if (dist <= 1.25f) continue;
+
+                    Vector3 pullDir = toCenter / dist;
+                    Vector3 impulse = pullDir * (strength * 1.45f);
+
+                    NetworkMagePlayer mage = target.GetComponent<NetworkMagePlayer>();
+                    if (mage != null) mage.RequestApplyExternalPull(impulse);
+
+                    PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
+                    if (imp != null) imp.AddImpulse(impulse);
+                    continue;
+                }
+
+                Rigidbody rb = col.attachedRigidbody;
+                if (rb != null && !rb.isKinematic && pulled.Add(rb.gameObject.GetHashCode()))
+                {
+                    Vector3 toC = center - rb.worldCenterOfMass;
+                    if (toC.magnitude > 0.4f)
+                        rb.AddForce(toC.normalized * (strength * 1.6f), ForceMode.VelocityChange);
+                }
+            }
+
+            // Puxa também projéteis visuais de FLUX dentro do raio de implosão!
+            float rSq = effectiveRadius * effectiveRadius;
+            for (int i = FluxLinearProjectileVisual.ActiveInstances.Count - 1; i >= 0; i--)
+            {
+                FluxLinearProjectileVisual fp = FluxLinearProjectileVisual.ActiveInstances[i];
+                if (fp == null) continue;
+                if ((fp.transform.position - center).sqrMagnitude <= rSq)
+                    fp.ApplyGravityPull(center, strength * 5.0f, 0.25f, 1.8f);
             }
         }
     }

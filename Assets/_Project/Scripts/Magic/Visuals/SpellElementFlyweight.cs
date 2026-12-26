@@ -15,7 +15,21 @@ namespace MagicWorld.Magic.Visuals
         private static Material _sharedUnlitMaterial;
         private static Material _sharedParticlesAdditiveMaterial;
         private static Material _sharedParticlesAlphaMaterial;
+        private static Material _sharedFireMaterial;
+        private static Material _sharedSmokeMaterial;
+        private static Material _sharedFluidMaterial;
         private static readonly MaterialPropertyBlock SharedMpb = new MaterialPropertyBlock();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetFlyweightMaterials()
+        {
+            _sharedUnlitMaterial = null;
+            _sharedParticlesAdditiveMaterial = null;
+            _sharedParticlesAlphaMaterial = null;
+            _sharedFireMaterial = null;
+            _sharedSmokeMaterial = null;
+            _sharedFluidMaterial = null;
+        }
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -78,8 +92,7 @@ namespace MagicWorld.Magic.Visuals
                 {
                     Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
                     _sharedParticlesAdditiveMaterial = new Material(sh) { name = "Flyweight_URP_Particles_Add", enableInstancing = true };
-                    _sharedParticlesAdditiveMaterial.SetFloat("_Surface", 1f);
-                    _sharedParticlesAdditiveMaterial.SetFloat("_Blend", 2f);
+                    ConfigureUrpParticleMaterial(_sharedParticlesAdditiveMaterial, additive: true);
                 }
                 return _sharedParticlesAdditiveMaterial;
             }
@@ -88,10 +101,81 @@ namespace MagicWorld.Magic.Visuals
             {
                 Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
                 _sharedParticlesAlphaMaterial = new Material(sh) { name = "Flyweight_URP_Particles_Alpha", enableInstancing = true };
-                _sharedParticlesAlphaMaterial.SetFloat("_Surface", 1f);
-                _sharedParticlesAlphaMaterial.SetFloat("_Blend", 0f);
+                ConfigureUrpParticleMaterial(_sharedParticlesAlphaMaterial, additive: false);
             }
             return _sharedParticlesAlphaMaterial;
+        }
+
+        private static void ConfigureUrpParticleMaterial(Material mat, bool additive)
+        {
+            if (mat == null) return;
+            mat.SetFloat("_Surface", 1f); // Transparent
+            mat.SetFloat("_ZWrite", 0f);
+            mat.SetFloat("_Cull", 0f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+
+            if (additive)
+            {
+                mat.SetFloat("_Blend", 2f); // Additive
+                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                mat.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+                mat.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+                mat.EnableKeyword("_BLENDMODE_ADD");
+            }
+            else
+            {
+                mat.SetFloat("_Blend", 0f); // Alpha
+                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+                mat.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.DisableKeyword("_BLENDMODE_ADD");
+            }
+        }
+
+        public static Material GetSharedFireMaterial()
+        {
+            if (_sharedFireMaterial == null)
+            {
+                _sharedFireMaterial = Resources.Load<Material>("VFX/MAT_VFX_StylizedFire");
+                if (_sharedFireMaterial == null)
+                {
+                    Shader sh = Shader.Find("MagicWorld/VFX/StylizedFire") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                    _sharedFireMaterial = new Material(sh) { name = "Flyweight_StylizedFire", enableInstancing = true };
+                }
+            }
+            return _sharedFireMaterial;
+        }
+
+        public static Material GetSharedSmokeMaterial()
+        {
+            if (_sharedSmokeMaterial == null)
+            {
+                _sharedSmokeMaterial = Resources.Load<Material>("VFX/MAT_VFX_StylizedSmoke");
+                if (_sharedSmokeMaterial == null)
+                {
+                    Shader sh = Shader.Find("MagicWorld/VFX/StylizedSmoke") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                    _sharedSmokeMaterial = new Material(sh) { name = "Flyweight_StylizedSmoke", enableInstancing = true };
+                }
+            }
+            return _sharedSmokeMaterial;
+        }
+
+        public static Material GetSharedFluidMaterial()
+        {
+            if (_sharedFluidMaterial == null)
+            {
+                _sharedFluidMaterial = Resources.Load<Material>("VFX/MAT_VFX_StylizedFluid");
+                if (_sharedFluidMaterial == null)
+                {
+                    Shader sh = Shader.Find("MagicWorld/VFX/StylizedFluid") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                    _sharedFluidMaterial = new Material(sh) { name = "Flyweight_StylizedFluid", enableInstancing = true };
+                }
+            }
+            return _sharedFluidMaterial;
         }
 
         /// <summary>

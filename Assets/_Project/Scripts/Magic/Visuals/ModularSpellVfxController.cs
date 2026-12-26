@@ -410,6 +410,7 @@ namespace MagicWorld.Magic.Visuals
                         psr.receiveShadows = false;
                         if (profile.particleTexture != null)
                         {
+                            AnimeImpactFX.ConfigureParticleSheet(ps, profile.particleSheetTilesX, profile.particleSheetTilesY);
                             Color pCol = profile.particleAdditiveBlend ? profile.shellHdrColor * 0.7f : profile.surfaceBaseColor;
                             AnimeImpactFX.ApplyParticleVisualBlock(psr, pCol, profile.particleTexture);
                         }

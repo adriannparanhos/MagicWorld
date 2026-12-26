@@ -85,6 +85,7 @@ namespace MagicWorld.Networking
         [Networked] private float SlowMoveMult { get; set; }
         [Networked] private float SlowJumpMult { get; set; }
         [Networked] private TickTimer RootTimer { get; set; }
+        [Networked] private TickTimer AnchorHoverTimer { get; set; }
         [Networked] private NetworkButtons PrevButtons { get; set; }
 
         // Fallback local para testes diretos sem NetworkRunner + força externa de Quadra (Gravis/Ventus)
@@ -97,6 +98,9 @@ namespace MagicWorld.Networking
         private float _localSlowMoveMult = 1f;
         private float _localSlowJumpMult = 1f;
         private float _localRootUntil;
+        private float _localAnchorHoverUntil;
+        private float _anchorHoverTargetY;
+        private bool _wasAnchorHovering;
         private float _localFreezeUntil;
         private float _localBlindUntil;
         private float _localStunUntil;
@@ -154,6 +158,10 @@ namespace MagicWorld.Networking
         public bool IsRooted => IsNetworkedActive
             ? !RootTimer.ExpiredOrNotRunning(Runner)
             : Time.time < _localRootUntil;
+
+        public bool IsAnchorHovering => IsNetworkedActive
+            ? !AnchorHoverTimer.ExpiredOrNotRunning(Runner)
+            : Time.time < _localAnchorHoverUntil;
 
         public float ActiveSpeedMultiplier
         {
@@ -231,6 +239,7 @@ namespace MagicWorld.Networking
         private float _localPitch;
         private float _mantleCooldown;
         private float _suppressPrimaryFireUntil;
+        private PlayerHudView _cachedHudView;
         private float _lastSpaceTapTime = -10f;
         private int _lastDashVisualSeq;
         private float _dashTrailRemaining;
@@ -598,11 +607,11 @@ namespace MagicWorld.Networking
             _suppressPrimaryFireUntil = Time.unscaledTime + suppressFireSeconds;
         }
 
-        public void TriggerCastAnimation()
+        public void TriggerCastAnimation(int castStyle = 0, float channelDuration = 0f)
         {
-            _bodyAnimator?.TriggerCastAnimation();
+            _bodyAnimator?.TriggerCastAnimation(castStyle, channelDuration);
             _firstPersonStaffAnimator?.TriggerCastAnimation();
-            if (HasStateAuthority) TriggerCameraMicroShake(0.07f, 0.10f);
+            if (HasStateAuthority) TriggerCameraMicroShake(castStyle == 1 || castStyle == 2 ? 0.11f : 0.06f, 0.10f);
         }
 
         public void TriggerGrandCastAnimation(float duration = 2.0f)
@@ -672,7 +681,7 @@ namespace MagicWorld.Networking
                     transform.rotation = Quaternion.Euler(0f, _localYaw, 0f);
                 }
 
-                // Alternar marcha de voo Mach 1 / Mach 2 com [E] ou [Left Ctrl] enquanto voa
+                // Alternar marcha de voo Mach 1 / Mach 2 com [E] ou [Left Ctrl] enquanto voa (sem cones/anéis/speedlines na tela)
                 Keyboard kb = Keyboard.current;
                 if (!uiOpen && kb != null && IsManualFlyingNet &&
                     (kb.eKey.wasPressedThisFrame || kb.leftCtrlKey.wasPressedThisFrame))
@@ -680,8 +689,32 @@ namespace MagicWorld.Networking
                     FlightMachTier = (byte)((FlightMachTier + 1) % 3);
                     if (FlightMachTier > 0)
                     {
-                        TriggerCameraMicroShake(FlightMachTier == 2 ? 0.15f : 0.09f, 0.14f);
                         MagicWorld.Magic.Audio.SpellAudioLibrary.PlayDash(transform.position);
+                    }
+                }
+
+                // Alternar elemento base do disparo LMB com [TAB] (7 elementos: Ignis, Aqua, Terra, Ventus, Lux, Umbra, Gravis)
+                bool grimoireOpen = MagicWorld.Magic.UI.GrimoirePageController.Instance != null && MagicWorld.Magic.UI.GrimoirePageController.Instance.IsOpen;
+                bool voiceNamingOpen = MagicWorld.Magic.Voice.VoiceSpellController.Instance != null && MagicWorld.Magic.Voice.VoiceSpellController.Instance.IsNamingModalOpen;
+                if (!uiOpen && !grimoireOpen && !voiceNamingOpen && kb != null && kb.tabKey.wasPressedThisFrame)
+                {
+                    _spellCaster?.CyclePrimaryElement();
+                }
+
+                // Atualiza badge do LMB + Recast no canto inferior direito com ícone elemental (cacheado, zero Find por frame!)
+                if (_spellCaster != null && _spellCaster.PrimaryController != null)
+                {
+                    if (_cachedHudView == null) _cachedHudView = FindAnyObjectByType<PlayerHudView>();
+                    if (_cachedHudView != null)
+                    {
+                        string lmbText = _spellCaster.PrimaryController.GetHudDisplayText(out Color lmbCol);
+                        _cachedHudView.UpdatePrimaryElementHud(lmbText, lmbCol, _spellCaster.PrimaryController.SelectedElement);
+
+                        MagicWorld.Magic.UI.GrimoirePageController grim = MagicWorld.Magic.UI.GrimoirePageController.Instance;
+                        if (grim != null && grim.HasLastCastSpell)
+                            _cachedHudView.UpdateRecastHud($"[R] Recast: {grim.LastCastSummary}", grim.LastCastColor);
+                        else
+                            _cachedHudView.UpdateRecastHud("[G] Grimório 1-7 · Montar Magia", new Color(0.68f, 0.80f, 0.94f, 0.85f));
                     }
                 }
             }
@@ -708,7 +741,7 @@ namespace MagicWorld.Networking
                 }
             }
 
-            // 2c. Inclinação do personagem no voo (Banking / Tilt estilo anime)
+            // 2c. Inclinação do personagem no voo (Banking / Tilt suave estilo anime — sem VFX bloqueando a tela)
             UpdateFlightBankingTilt(Time.deltaTime);
 
             // 3. Em modo offline (sem NetworkRunner), mantém visuais de Frozen/Blind e câmera local sincronizados no Update
@@ -733,6 +766,10 @@ namespace MagicWorld.Networking
                     {
                         desiredFov = FlightMachTier == 2 ? 86f : (FlightMachTier == 1 ? 78f : 68f);
                     }
+                    else if (IsAnchorHovering)
+                    {
+                        desiredFov = _cameraController.BaseFov + 7.5f;
+                    }
                     _cameraController.SetTargetFov(desiredFov);
 
                     Vector3 shakeOffset = SpellCameraFeedback.LocalInstance != null ? SpellCameraFeedback.LocalInstance.CurrentShakeOffset : Vector3.zero;
@@ -753,6 +790,8 @@ namespace MagicWorld.Networking
             input.Yaw = _localYaw;
             input.Pitch = _localPitch;
 
+            bool grimOpen = MagicWorld.Magic.UI.GrimoirePageController.Instance != null && MagicWorld.Magic.UI.GrimoirePageController.Instance.IsOpen;
+
             if (!uiOpen && kb != null)
             {
                 float x = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
@@ -763,12 +802,12 @@ namespace MagicWorld.Networking
                 input.Buttons.Set(MageInputButton.Dash, kb.leftShiftKey.isPressed);
                 input.Buttons.Set(MageInputButton.SwimUp, kb.spaceKey.isPressed);
                 input.Buttons.Set(MageInputButton.SwimDown, kb.leftCtrlKey.isPressed);
-                input.Buttons.Set(MageInputButton.CloseArmedRing, kb.fKey.isPressed);
+                input.Buttons.Set(MageInputButton.CloseArmedRing, !grimOpen && kb.fKey.isPressed);
             }
 
             if (!uiOpen && mouse != null)
             {
-                bool allowPrimary = Time.unscaledTime >= _suppressPrimaryFireUntil;
+                bool allowPrimary = !grimOpen && Time.unscaledTime >= _suppressPrimaryFireUntil;
                 input.Buttons.Set(MageInputButton.PrimaryFire, allowPrimary && mouse.leftButton.isPressed);
                 // RMB agora é exclusivo do Push-to-Talk (VoiceSpellController)
                 input.Buttons.Set(MageInputButton.SecondaryFire, false);
@@ -797,14 +836,35 @@ namespace MagicWorld.Networking
                 VoxelWorldManager.Instance.EnsureChunkColliderReadyAt(transform.position.x, transform.position.z);
             }
 
-            // Rede de segurança: se por algum motivo cair abaixo do mapa, reposiciona em superfície segura
-            if (transform.position.y < 0.5f)
+            // Rede de segurança anti-void / anti-NaN / anti-extrapolação de arena: impede que qualquer magia arremesse o mago para fora do mapa!
+            Vector3 curPos = transform.position;
+            bool posInvalid = float.IsNaN(curPos.x) || float.IsNaN(curPos.y) || float.IsNaN(curPos.z)
+                || float.IsInfinity(curPos.x) || float.IsInfinity(curPos.y) || float.IsInfinity(curPos.z);
+            float maxHorizBound = VoxelWorldManager.Instance != null ? (VoxelWorldManager.Instance.WorldHalfExtent + 28f) : 160f;
+            if (posInvalid || curPos.y < 0.5f || curPos.y > 265f || Mathf.Abs(curPos.x) > maxHorizBound || Mathf.Abs(curPos.z) > maxHorizBound)
             {
-                var occupied = FusionLobbyService.CollectActivePlayerPositions(this);
-                Vector3 safePos = FusionLobbyService.FindSafeRandomSpawnPosition(occupied, 24f);
-                TeleportAuthoritative(safePos);
+                _externalPullVel = Vector3.zero;
+                _horizontalVel = Vector3.zero;
+                VerticalVelocity = 0f;
+                if (posInvalid || curPos.y < 0.5f)
+                {
+                    var occupied = FusionLobbyService.CollectActivePlayerPositions(this);
+                    Vector3 safePos = FusionLobbyService.FindSafeRandomSpawnPosition(occupied, 24f);
+                    TeleportAuthoritative(safePos);
+                }
+                else
+                {
+                    Vector3 clampedPos = new Vector3(
+                        Mathf.Clamp(curPos.x, -maxHorizBound + 4f, maxHorizBound - 4f),
+                        Mathf.Clamp(curPos.y, 12f, 255f),
+                        Mathf.Clamp(curPos.z, -maxHorizBound + 4f, maxHorizBound - 4f));
+                    TeleportAuthoritative(clampedPos);
+                }
                 return;
             }
+
+            if (audioListener != null && !audioListener.enabled)
+                audioListener.enabled = true;
 
             float dt = Runner.DeltaTime;
             bool isFrozen = !FreezeTimer.ExpiredOrNotRunning(Runner);
@@ -904,7 +964,33 @@ namespace MagicWorld.Networking
             bool hasBuff = !SpeedBuffTimer.ExpiredOrNotRunning(Runner);
             bool hasSlow = !SlowTimer.ExpiredOrNotRunning(Runner);
             bool isRooted = !RootTimer.ExpiredOrNotRunning(Runner);
+            bool isAnchorHovering = !AnchorHoverTimer.ExpiredOrNotRunning(Runner);
             IsStealthedNet = !StealthTimer.ExpiredOrNotRunning(Runner);
+
+            // Ancoragem Flutuante (FLUX Triplo): trava o mago pairando no ar enquanto gira a mira 360° para varrer o feixe!
+            if (isAnchorHovering)
+            {
+                if (!_wasAnchorHovering)
+                {
+                    _wasAnchorHovering = true;
+                    float desiredY = transform.position.y;
+                    if (isGrounded)
+                        desiredY = transform.position.y + 1.35f;
+                    else if (Physics.Raycast(transform.position + Vector3.up * 0.2f, Vector3.down, out RaycastHit gHit, 2.2f, ~0, QueryTriggerInteraction.Ignore))
+                        desiredY = Mathf.Max(transform.position.y, gHit.point.y + 1.35f);
+                    _anchorHoverTargetY = desiredY;
+                }
+
+                IsMovingNet = false;
+                LastMoveInputNet = Vector2.zero;
+                _horizontalVel = Vector3.zero;
+                float bob = Mathf.Sin(Runner.SimulationTime * 3.4f) * 0.14f;
+                float yErr = (_anchorHoverTargetY + bob) - transform.position.y;
+                VerticalVelocity = Mathf.Clamp(yErr * 7.5f, -6f, 8f);
+                _cc.Move(Vector3.up * (VerticalVelocity * dt));
+                return;
+            }
+            _wasAnchorHovering = false;
 
             float buffSpd = hasBuff ? Mathf.Max(1f, SpeedBuffMult) : 1f;
             float buffJmp = hasBuff ? Mathf.Max(1f, JumpBuffMult) : 1f;
@@ -1038,7 +1124,8 @@ namespace MagicWorld.Networking
                 VerticalVelocity += gravity * dt;
             }
 
-            // Aplica força externa de controle (Gravis + Quadra puxando ao centro / Ventus + Quadra ciclone)
+            // Aplica força externa de controle (Gravis puxando com força 3D no chão e no voo / Ventus empurrando)
+            float externalY = 0f;
             if (_externalPullVel.sqrMagnitude > 0.01f)
             {
                 if (IsKnockbackImmune)
@@ -1049,13 +1136,17 @@ namespace MagicWorld.Networking
                 {
                     horiz += new Vector3(_externalPullVel.x, 0f, _externalPullVel.z);
                     if (Mathf.Abs(_externalPullVel.y) > 0.05f)
-                        VerticalVelocity += _externalPullVel.y * dt * 4f;
-                    _externalPullVel = Vector3.Lerp(_externalPullVel, Vector3.zero, Mathf.Clamp01(dt * 8f));
+                    {
+                        externalY = _externalPullVel.y;
+                        if (!isFlying && _externalPullVel.y > 2.5f && isGrounded)
+                            VerticalVelocity = Mathf.Max(VerticalVelocity, Mathf.Min(10f, _externalPullVel.y * 0.55f));
+                    }
+                    _externalPullVel = Vector3.Lerp(_externalPullVel, Vector3.zero, Mathf.Clamp01(dt * 5.0f));
                 }
             }
 
             if (_mantleCooldown > 0f) _mantleCooldown -= dt;
-            _cc.Move((horiz + Vector3.up * VerticalVelocity) * dt);
+            _cc.Move((horiz + Vector3.up * (VerticalVelocity + externalY)) * dt);
         }
 
         private void TryMantleTwoBlocks()
@@ -1096,8 +1187,12 @@ namespace MagicWorld.Networking
                 if (Physics.Raycast(origin, dir, out RaycastHit hit, 60f, ~0, QueryTriggerInteraction.Ignore)) aimPt = hit.point;
             }
 
-            if (input.Buttons.WasPressed(PrevButtons, MageInputButton.PrimaryFire))
-                _spellCaster.TriggerQuickSpellFromFUN(0, origin, dir);
+            bool primaryHeld = input.Buttons.IsSet(MageInputButton.PrimaryFire);
+            bool primaryPressed = input.Buttons.WasPressed(PrevButtons, MageInputButton.PrimaryFire);
+            bool primaryReleased = PrevButtons.IsSet(MageInputButton.PrimaryFire) && !primaryHeld;
+            float actionDt = Runner != null ? Runner.DeltaTime : Time.fixedDeltaTime;
+            _spellCaster.HandlePrimaryFireFromFUN(primaryHeld, primaryPressed, primaryReleased, origin, dir, aimPt, actionDt);
+
             if (input.Buttons.WasPressed(PrevButtons, MageInputButton.CloseArmedRing))
             {
                 _spellCaster.TriggerCloseArmedFromFUN(origin, dir, aimPt);
@@ -1133,6 +1228,10 @@ namespace MagicWorld.Networking
                     else if (flyingNow && movingNow)
                     {
                         desiredFov = FlightMachTier == 2 ? 86f : (FlightMachTier == 1 ? 78f : 68f);
+                    }
+                    else if (IsAnchorHovering)
+                    {
+                        desiredFov = _cameraController.BaseFov + 7.5f;
                     }
                     _cameraController.SetTargetFov(desiredFov);
 
@@ -1319,6 +1418,52 @@ namespace MagicWorld.Networking
             }
         }
 
+        public void RequestAnchorHover(float duration)
+        {
+            float clamped = Mathf.Clamp(duration, 0.2f, 10.0f);
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    AnchorHoverTimer = TickTimer.CreateFromSeconds(Runner, clamped);
+                else
+                    RPC_AnchorHover(clamped);
+            }
+            else
+            {
+                _localAnchorHoverUntil = Time.time + clamped;
+            }
+        }
+
+        public void ReleaseAnchorHover()
+        {
+            if (IsNetworkedActive)
+            {
+                if (HasStateAuthority)
+                    AnchorHoverTimer = TickTimer.None;
+                else
+                    RPC_ReleaseAnchorHover();
+            }
+            else
+            {
+                _localAnchorHoverUntil = 0f;
+            }
+            _wasAnchorHovering = false;
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_AnchorHover(float duration)
+        {
+            if (!HasStateAuthority) return;
+            AnchorHoverTimer = TickTimer.CreateFromSeconds(Runner, Mathf.Clamp(duration, 0.2f, 10.0f));
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        public void RPC_ReleaseAnchorHover()
+        {
+            if (!HasStateAuthority) return;
+            AnchorHoverTimer = TickTimer.None;
+        }
+
         public void RequestApplySilence(float duration)
         {
             float clamped = Mathf.Clamp(duration, 0.25f, 4.0f);
@@ -1407,6 +1552,10 @@ namespace MagicWorld.Networking
         private void ApplyExternalPullLocal(Vector3 pullVelocity, bool isVentusKnockback = false)
         {
             if (IsKnockbackImmune) return;
+            if (float.IsNaN(pullVelocity.x) || float.IsNaN(pullVelocity.y) || float.IsNaN(pullVelocity.z) ||
+                float.IsInfinity(pullVelocity.x) || float.IsInfinity(pullVelocity.y) || float.IsInfinity(pullVelocity.z))
+                return;
+
             // Em superfície congelada (Frozen), knockback de Ventus é amplificado em 1.8x!
             bool onIce = IsStandingOnFrozenSurface ||
                          (VoxelSurfaceStateManager.Instance != null &&
@@ -1414,7 +1563,7 @@ namespace MagicWorld.Networking
             if (isVentusKnockback && onIce)
                 pullVelocity *= 1.8f;
 
-            _externalPullVel = Vector3.ClampMagnitude(_externalPullVel + pullVelocity, 22f);
+            _externalPullVel = Vector3.ClampMagnitude(_externalPullVel + pullVelocity, 36f);
         }
 
         private void SyncElementalStatusVisuals()
@@ -1911,12 +2060,11 @@ namespace MagicWorld.Networking
             else
                 _localStunUntil = Time.time + duration;
 
-            // Interrompe canalizações ativas (Feixes Flux e QuadraProjector) ao ser atordoado!
+            // Interrompe canalizações ativas (Feixes Flux) ao ser atordoado!
             CombatantIdentity myId = _combatant != null ? _combatant.Identity : GetComponent<CombatantIdentity>();
             if (myId != null)
             {
                 MagicWorld.Magic.Execution.ChanneledBeamController.InterruptForOwner(myId);
-                MagicWorld.Magic.Execution.QuadraProjectorBehaviour.InterruptForOwner(myId);
             }
         }
 
@@ -2065,6 +2213,8 @@ namespace MagicWorld.Networking
             GameObject ghost = Instantiate(_bodyVisualRoot, _bodyVisualRoot.transform.position, _bodyVisualRoot.transform.rotation);
             ghost.name = "DashAfterimageGhost";
 
+            foreach (Animator an in ghost.GetComponentsInChildren<Animator>(true))
+                Destroy(an);
             foreach (MonoBehaviour mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
                 Destroy(mb);
             foreach (Collider c in ghost.GetComponentsInChildren<Collider>(true))
@@ -2078,7 +2228,10 @@ namespace MagicWorld.Networking
             for (int i = 0; i < rends.Length; i++)
             {
                 if (rends[i] == null) continue;
-                rends[i].sharedMaterial = _dashGhostMaterial;
+                int slotCount = Mathf.Max(1, rends[i].sharedMaterials.Length);
+                Material[] ghostMats = new Material[slotCount];
+                for (int s = 0; s < slotCount; s++) ghostMats[s] = _dashGhostMaterial;
+                rends[i].sharedMaterials = ghostMats;
                 rends[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 rends[i].receiveShadows = false;
             }

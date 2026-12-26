@@ -119,15 +119,48 @@ namespace MagicWorld.Magic.Core
         Collapse = 7     // + Gravis: colapso/implosão gravitacional no impacto
     }
 
-    /// <summary>6 Cataclismos Triplos Icônicos (combinações lendárias ordem-independentes de 3 elementos).</summary>
+    /// <summary>Todos os 35 Cataclismos Triplos (todas as combinações ordem-independentes de 3 elementos distintos).</summary>
     public enum TripleCataclysm : byte
     {
         None = 0,
-        Cataclysmus = 1, // Ignis + Terra + Gravis (Chuva de Meteoros de Magma)
-        Aurora = 2,      // Aqua + Ventus + Lux (Tempestade Glacial Refratária)
-        Supernova = 3,   // Ignis + Ventus + Lux (Explosão Solar Ciclônica)
-        Singularis = 4,  // Umbra + Gravis + Lux (Eclipse de Buraco Negro)
-        Miasma = 5,      // Aqua + Terra + Umbra (Pântano Ácido)
-        Monolith = 6     // Terra + Ventus + Gravis (Tornado de Rochas)
+        // 6 Cataclismos Originais
+        Cataclysmus = 1,   // Ignis + Terra + Gravis (Chuva de Meteoros de Magma)
+        Aurora = 2,        // Aqua + Ventus + Lux (Tempestade Glacial Refratária)
+        Supernova = 3,     // Ignis + Ventus + Lux (Explosão Solar Ciclônica)
+        Singularis = 4,    // Umbra + Gravis + Lux (Eclipse de Buraco Negro)
+        Miasma = 5,        // Aqua + Terra + Umbra (Pântano Ácido)
+        Monolith = 6,      // Terra + Ventus + Gravis (Tornado de Rochas)
+        // 29 Cataclismos Complementares (100% dos 35 trios únicos)
+        Caldera = 7,       // Aqua + Ignis + Terra (Gêiser Vulcânico)
+        Tempestas = 8,     // Aqua + Ignis + Ventus (Tufão Escaldante)
+        Mirage = 9,        // Aqua + Ignis + Lux (Refração Solar)
+        Sulfur = 10,       // Aqua + Ignis + Umbra (Névoa de Enxofre)
+        Hydroflare = 11,   // Aqua + Ignis + Gravis (Colapso Hidrotermal)
+        Avalanche = 12,    // Aqua + Terra + Ventus (Avalanche Glacial)
+        Opalis = 13,       // Aqua + Terra + Lux (Recife de Cristal)
+        Tectonis = 14,     // Aqua + Terra + Gravis (Fossa Abissal)
+        Noxgelu = 15,      // Aqua + Ventus + Umbra (Nevasca Sombria)
+        Maelstrom = 16,    // Aqua + Ventus + Gravis (Redemoinho Oceânico)
+        Styx = 17,         // Aqua + Lux + Umbra (Maré do Eclipse)
+        Tidalux = 18,      // Aqua + Lux + Gravis (Maré Pulsar)
+        Leviathan = 19,    // Aqua + Umbra + Gravis (Abismo Devorador)
+        Pyroclast = 20,    // Ignis + Terra + Ventus (Nuvem Piroclástica)
+        Vitrifica = 21,    // Ignis + Terra + Lux (Forja Solar)
+        Tartarus = 22,     // Ignis + Terra + Umbra (Fenda de Obsidiana)
+        Cineravortex = 23, // Ignis + Ventus + Umbra (Tornado de Chama Negra)
+        Ignisfera = 24,    // Ignis + Ventus + Gravis (Vórtice Estelar)
+        Coronam = 25,      // Ignis + Lux + Umbra (Corona do Eclipse)
+        Hypernova = 26,    // Ignis + Lux + Gravis (Estrela Colapsante)
+        Oblivion = 27,     // Ignis + Umbra + Gravis (Buraco Negro Ígneo)
+        Sirocco = 28,      // Terra + Ventus + Lux (Tempestade Elétrica de Areia)
+        Desolatio = 29,    // Terra + Ventus + Umbra (Tempestade de Obsidiana)
+        Obsilux = 30,      // Terra + Lux + Umbra (Selo Prismático Sombrio)
+        Astralith = 31,    // Terra + Lux + Gravis (Meteoro de Cristal)
+        Erebus = 32,       // Terra + Umbra + Gravis (Colapso de Obsidiana)
+        Noxfulgur = 33,    // Ventus + Lux + Umbra (Relâmpago do Eclipse)
+        Aetherstorm = 34,  // Ventus + Lux + Gravis (Tornado de Relâmpagos)
+        Voidstorm = 35,    // Ventus + Umbra + Gravis (Furacão do Vazio)
+        // Magia Proibida Secreta (6-6-6: Umbra + Umbra + Umbra)
+        Doom = 36          // Fenda no Céu / Olho Abissal + Inversão Gravitacional + Pilares de Chamas Negras
     }
 }

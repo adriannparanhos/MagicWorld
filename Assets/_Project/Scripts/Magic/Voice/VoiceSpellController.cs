@@ -279,8 +279,12 @@ namespace MagicWorld.Magic.Voice
         {
             _castCompletedDuringHold = true;
             _voskProvider?.StopListening();
-            PlayVoiceCue(VoiceCueType.SpellRecognized);
-            ShowToast($"Voz: {matchedName.ToUpperInvariant()}!", new Color(0.28f, 0.96f, 0.68f), 1.8f);
+            bool isDoom = bp != null && bp.IsDoomForbidden();
+            if (!isDoom)
+            {
+                PlayVoiceCue(VoiceCueType.SpellRecognized);
+                ShowToast($"Voz: {matchedName.ToUpperInvariant()}!", new Color(0.28f, 0.96f, 0.68f), 1.8f);
+            }
             CastBlueprintThroughNetwork(bp, out _);
         }
 
@@ -615,7 +619,10 @@ namespace MagicWorld.Magic.Voice
             Mouse mouse = Mouse.current;
             if (mouse == null) return;
 
+            bool grimOpen = MagicWorld.Magic.UI.GrimoirePageController.Instance != null &&
+                            MagicWorld.Magic.UI.GrimoirePageController.Instance.IsOpen;
             bool uiBlocking = _namingState == VoiceNamingState.TypingName ||
+                              grimOpen ||
                               Cursor.lockState != CursorLockMode.Locked ||
                               (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null);
             bool matchEnded = NetworkMatchManager.Instance != null && NetworkMatchManager.Instance.IsMatchEnded;
@@ -828,6 +835,29 @@ namespace MagicWorld.Magic.Voice
                 return;
             }
 
+            // PRIORIDADE 0b — Magia Proibida Secreta ("Doom" / "Perdição")
+            if (quickNorm == "doom" || quickNorm == "perdicao")
+            {
+                _castCompletedDuringHold = true;
+                _isHoldingRmb = false;
+                _pendingPostGraceReset = false;
+                _recognizedWordsThisHold.Clear();
+                _dialectParser.ResetDraft();
+                ClearLiveSculpt();
+
+                SpellBlueprint doomBp = SpellBlueprint.CreateDoomBlueprint();
+                if (CastBlueprintThroughNetwork(doomBp, out string doomBlock))
+                {
+                    _lastDecisionReason = "MAGIA PROIBIDA: DOOM";
+                }
+                else
+                {
+                    _lastDecisionReason = doomBlock;
+                    ShowToast($"✕ {doomBlock}", new Color(1f, 0.35f, 0.35f), 2.0f);
+                }
+                return;
+            }
+
             // PRIORIDADE 1 — Dicionário Pessoal (limpa qualquer conjuração parcial e dispara na hora!)
             if (TryFindInDictionaryFlexible(trimmed, out string matchedName, out SpellBlueprint savedBp))
             {
@@ -983,6 +1013,8 @@ namespace MagicWorld.Magic.Voice
         private static string[] BuildSanitizedKeywordArray()
         {
             List<string> rawList = new List<string>();
+            rawList.Add("doom");
+            rawList.Add("perdicao");
             List<string> dialect = ArcaneVoiceParser.GetAllDialectKeywords();
             for (int i = 0; i < dialect.Count; i++)
                 rawList.Add(dialect[i]);
@@ -1026,6 +1058,15 @@ namespace MagicWorld.Magic.Voice
         // ==================== UI OVERLAY ====================
         private void BuildHudOverlay()
         {
+            // Oculta apenas a pílula de voz legada (NUNCA o GameObject raiz do HUD que contém LIFE/MANA!)
+            MagicWorld.UI.VoiceSpellHudView legacyVoiceHud = FindAnyObjectByType<MagicWorld.UI.VoiceSpellHudView>(FindObjectsInactive.Include);
+            if (legacyVoiceHud != null)
+            {
+                legacyVoiceHud.enabled = false;
+                Transform legacyPill = legacyVoiceHud.transform.Find("VoiceStatusPill");
+                if (legacyPill != null) legacyPill.gameObject.SetActive(false);
+            }
+
             GameObject canvasGo = new GameObject("VoiceSpellHudCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasGo.transform.SetParent(transform, false);
             Canvas canvas = canvasGo.GetComponent<Canvas>();
@@ -1047,49 +1088,98 @@ namespace MagicWorld.Magic.Voice
             tRt.offsetMax = Vector2.zero;
             _toastText.raycastTarget = false;
 
-            // Barra inferior central de controles / microfone
-            GameObject bar = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "VoiceStatusBar",
-                new Vector2(0.24f, 0.018f), new Vector2(0.76f, 0.064f),
-                new Color(0.043f, 0.063f, 0.125f, 0.85f), MenuUIHelpers.CyanBorder, cornerOrnaments: false);
+            // Barra inferior central discreta em Vidro Arcano chanfrado
+            GameObject bar = new GameObject("VoiceStatusBar", typeof(RectTransform), typeof(Image));
+            bar.transform.SetParent(canvas.transform, false);
+            RectTransform barRt = bar.GetComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0.24f, 0.015f);
+            barRt.anchorMax = new Vector2(0.76f, 0.052f);
+            barRt.offsetMin = Vector2.zero;
+            barRt.offsetMax = Vector2.zero;
             _voiceStatusBarRoot = bar;
             Image barImg = bar.GetComponent<Image>();
-            if (barImg != null) barImg.raycastTarget = false;
+            barImg.sprite = MagicWorld.Magic.UI.ArcaneUiSpriteLibrary.PillBodySprite;
+            barImg.type = Image.Type.Sliced;
+            barImg.color = new Color(0.05f, 0.08f, 0.14f, 0.78f);
+            barImg.raycastTarget = false;
+
+            GameObject barFrameGo = new GameObject("BarFrame", typeof(RectTransform), typeof(Image));
+            barFrameGo.transform.SetParent(bar.transform, false);
+            RectTransform bfrt = barFrameGo.GetComponent<RectTransform>();
+            bfrt.anchorMin = Vector2.zero;
+            bfrt.anchorMax = Vector2.one;
+            bfrt.offsetMin = Vector2.zero;
+            bfrt.offsetMax = Vector2.zero;
+            Image bfImg = barFrameGo.GetComponent<Image>();
+            bfImg.sprite = MagicWorld.Magic.UI.ArcaneUiSpriteLibrary.PillFrameSprite;
+            bfImg.type = Image.Type.Sliced;
+            bfImg.color = new Color(0.45f, 0.62f, 0.80f, 0.45f);
+            bfImg.raycastTarget = false;
 
             _micStatusText = MenuUIHelpers.CreateLabel(bar.transform,
-                "[Segurar RMB] Voz (Dialeto / Dicionário)  |  [G] Grimório  |  [F] Fechar Anel",
-                17f, new Color(0.88f, 0.93f, 1f), TextAlignmentOptions.Center, FontStyles.Bold, 34f);
+                "[G] Grimório 1-7  |  [R] Recast  |  [TAB] LMB  |  [RMB] Voz  |  [Q] Parry  |  [2x Espaço+E] Voo  |  [P] Placar",
+                14f, new Color(0.92f, 0.94f, 0.98f, 0.94f), TextAlignmentOptions.Center, FontStyles.Bold, 30f);
             RectTransform mRt = _micStatusText.GetComponent<RectTransform>();
             mRt.anchorMin = Vector2.zero;
             mRt.anchorMax = Vector2.one;
-            mRt.offsetMin = new Vector2(12f, 2f);
-            mRt.offsetMax = new Vector2(-12f, -2f);
+            mRt.offsetMin = new Vector2(14f, 2f);
+            mRt.offsetMax = new Vector2(-14f, -2f);
+            _micStatusText.enableAutoSizing = true;
+            _micStatusText.fontSizeMin = 11f;
+            _micStatusText.fontSizeMax = 14f;
             _micStatusText.raycastTarget = false;
+            Shadow mSh = _micStatusText.gameObject.AddComponent<Shadow>();
+            mSh.effectColor = new Color(0f, 0f, 0f, 0.9f);
+            mSh.effectDistance = new Vector2(1.2f, -1.2f);
 
-            // Banner discreto da janela de 10 segundos ("[N] Nomear última magia (9.4s)" + barra encolhendo)
-            _namingBanner = MenuUIHelpers.CreateBorderedPanel(canvas.transform, "VoiceNamingBanner",
-                new Vector2(0.32f, 0.285f), new Vector2(0.68f, 0.342f),
-                new Color(0.06f, 0.11f, 0.20f, 0.92f), MenuUIHelpers.GoldAccent, cornerOrnaments: false);
+            // Toast discreto de nomeação no CANTO SUPERIOR DIREITO (fora da maga e da mira!)
+            _namingBanner = new GameObject("VoiceNamingBanner", typeof(RectTransform), typeof(Image));
+            _namingBanner.transform.SetParent(canvas.transform, false);
+            RectTransform nbPanelRt = _namingBanner.GetComponent<RectTransform>();
+            nbPanelRt.anchorMin = new Vector2(0.735f, 0.885f);
+            nbPanelRt.anchorMax = new Vector2(0.982f, 0.946f);
+            nbPanelRt.offsetMin = Vector2.zero;
+            nbPanelRt.offsetMax = Vector2.zero;
             Image nbImg = _namingBanner.GetComponent<Image>();
-            if (nbImg != null) nbImg.raycastTarget = false;
+            nbImg.sprite = MagicWorld.Magic.UI.ArcaneUiSpriteLibrary.PillBodySprite;
+            nbImg.type = Image.Type.Sliced;
+            nbImg.color = new Color(0.05f, 0.09f, 0.17f, 0.90f);
+            nbImg.raycastTarget = false;
 
-            _namingBannerText = MenuUIHelpers.CreateLabel(_namingBanner.transform, "", 18f, MenuUIHelpers.GoldAccent,
-                TextAlignmentOptions.Center, FontStyles.Bold, 34f);
+            GameObject nbFrameGo = new GameObject("NamingFrame", typeof(RectTransform), typeof(Image));
+            nbFrameGo.transform.SetParent(_namingBanner.transform, false);
+            RectTransform nbFrt = nbFrameGo.GetComponent<RectTransform>();
+            nbFrt.anchorMin = Vector2.zero;
+            nbFrt.anchorMax = Vector2.one;
+            nbFrt.offsetMin = Vector2.zero;
+            nbFrt.offsetMax = Vector2.zero;
+            Image nbFrameImg = nbFrameGo.GetComponent<Image>();
+            nbFrameImg.sprite = MagicWorld.Magic.UI.ArcaneUiSpriteLibrary.PillFrameSprite;
+            nbFrameImg.type = Image.Type.Sliced;
+            nbFrameImg.color = MenuUIHelpers.GoldAccent;
+            nbFrameImg.raycastTarget = false;
+
+            _namingBannerText = MenuUIHelpers.CreateLabel(_namingBanner.transform, "", 15.5f, MenuUIHelpers.GoldAccent,
+                TextAlignmentOptions.Center, FontStyles.Bold, 30f);
             RectTransform nbRt = _namingBannerText.GetComponent<RectTransform>();
-            nbRt.anchorMin = new Vector2(0f, 0.22f);
+            nbRt.anchorMin = new Vector2(0f, 0.24f);
             nbRt.anchorMax = Vector2.one;
-            nbRt.offsetMin = new Vector2(10f, 0f);
-            nbRt.offsetMax = new Vector2(-10f, -2f);
+            nbRt.offsetMin = new Vector2(12f, 0f);
+            nbRt.offsetMax = new Vector2(-12f, -3f);
+            _namingBannerText.enableAutoSizing = true;
+            _namingBannerText.fontSizeMin = 11.5f;
+            _namingBannerText.fontSizeMax = 15.5f;
             _namingBannerText.raycastTarget = false;
 
             GameObject barBg = new GameObject("NamingProgressBg", typeof(RectTransform), typeof(Image));
             barBg.transform.SetParent(_namingBanner.transform, false);
             RectTransform bbgRt = barBg.GetComponent<RectTransform>();
-            bbgRt.anchorMin = new Vector2(0.03f, 0.08f);
-            bbgRt.anchorMax = new Vector2(0.97f, 0.20f);
+            bbgRt.anchorMin = new Vector2(0.05f, 0.10f);
+            bbgRt.anchorMax = new Vector2(0.95f, 0.20f);
             bbgRt.offsetMin = Vector2.zero;
             bbgRt.offsetMax = Vector2.zero;
             Image bbgImg = barBg.GetComponent<Image>();
-            bbgImg.color = new Color(0.15f, 0.20f, 0.30f, 0.85f);
+            bbgImg.color = new Color(0.14f, 0.20f, 0.30f, 0.85f);
             bbgImg.raycastTarget = false;
 
             GameObject barFill = new GameObject("NamingProgressFill", typeof(RectTransform), typeof(Image));
@@ -1291,8 +1381,8 @@ namespace MagicWorld.Magic.Voice
                     }
                     else
                     {
-                        _micStatusText.text = "[Segurar RMB] Voz (Dialeto / Dicionário)  |  [G] Grimório  |  [F] Fechar Anel";
-                        _micStatusText.color = new Color(0.88f, 0.93f, 1f);
+                        _micStatusText.text = "[G] Grimório 1-7  |  [R] Recast  |  [TAB] LMB  |  [RMB] Voz  |  [Q] Parry  |  [2x Espaço+E] Voo  |  [P] Placar";
+                        _micStatusText.color = new Color(0.95f, 0.93f, 0.86f, 0.94f);
                     }
                 }
             }

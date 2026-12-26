@@ -17,11 +17,11 @@ MonoBehaviour:
   shaderFamily: 2
   surfaceBaseColor: {r: 0.16862746, g: 0.5411765, b: 0.078431375, a: 1}
   surfaceShadowColor: {r: 0.0627451, g: 0.23137255, b: 0.023529412, a: 1}
-  surfaceAccentHdrColor: {r: 0.46503916, g: 3.5, b: 0.055987023, a: 1}
+  surfaceAccentHdrColor: {r: 0.42517868, g: 3.2, b: 0.051188134, a: 1}
   crackOrWobbleIntensity: 0.1
   suppressPointLight: 0
-  shellHdrColor: {r: 0.33245057, g: 4.6, b: 0.047517184, a: 1}
-  coreHdrColor: {r: 1.2076548, g: 2, b: 0.26573667, a: 1}
+  shellHdrColor: {r: 0.26017871, g: 3.6, b: 0.03718736, a: 1}
+  coreHdrColor: {r: 1.4491858, g: 2.4, b: 0.31888402, a: 1}
   lightColor: {r: 0.33333334, g: 1, b: 0.13333334, a: 1}
   scrollSpeed: -2.8
   noiseScale: 6.5
@@ -29,7 +29,9 @@ MonoBehaviour:
   impactVfxPrefab: {fileID: 0}
   triasVisualPrefab: {fileID: 1731299901181397146, guid: 1861bee0fa5bc9e448050c2d2344554a, type: 3}
   impactArchetype: 3
-  particleTexture: {fileID: 2800000, guid: 2f29ffa071273474bb8ac61e3ad0c384, type: 3}
+  particleTexture: {fileID: 2800000, guid: ae135187004ec2c48b1f854b75e11a0f, type: 3}
+  particleSheetTilesX: 1
+  particleSheetTilesY: 1
   particleAdditiveBlend: 1
   hasPersistentAftermath: 1
   fastSpinSpeed: 360

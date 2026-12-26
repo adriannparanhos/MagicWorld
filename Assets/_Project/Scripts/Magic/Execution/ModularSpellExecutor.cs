@@ -1,5 +1,6 @@
 using System.Collections;
 using MagicWorld.ArcaneLanguage;
+using MagicWorld.Audio;
 using MagicWorld.Combat;
 using MagicWorld.Core;
 using MagicWorld.Magic.Audio;
@@ -118,6 +119,33 @@ namespace MagicWorld.Magic.Execution
             int count = bp.circles.Count;
             bool isThirdCircleRoot = count >= 3 && Mathf.Approximately(powerScale, 1f);
 
+            // MAGIA PROIBIDA SECRETA DOOM (6-6-6): Ritual de 3.0s com silêncio + 3 sinos + Olho Abissal no céu!
+            if (isThirdCircleRoot && profile != null && profile.Cataclysm == TripleCataclysm.Doom)
+            {
+                bool doomCompleted = false;
+                DoomCataclysmBehaviour.SkyRiftVisualHandle skyRiftHandle = null;
+                Vector3 initialTarget = aimPoint.sqrMagnitude > 0.01f ? aimPoint : (owner != null ? owner.transform.position + aimDir.normalized * 16f : castOrigin);
+                yield return StartCoroutine(DoomForbiddenCastRoutine(owner, initialTarget, (ok, rift) =>
+                {
+                    doomCompleted = ok;
+                    skyRiftHandle = rift;
+                }));
+                if (!doomCompleted) yield break;
+
+                // Atualiza ponto mirado ao final das 3 badaladas do sino
+                NetworkMagePlayer doomMage = owner != null ? owner.GetComponent<NetworkMagePlayer>() : null;
+                if (doomMage != null && doomMage.PlayerCamera != null && doomMage.PlayerCamera.enabled)
+                {
+                    doomMage.GetCrosshairAim(out castOrigin, out aimDir, out aimPoint, 75f);
+                }
+
+                Vector3 climaxCenter = aimPoint.sqrMagnitude > 0.01f ? aimPoint : initialTarget;
+                GameObject doomGo = new GameObject("DoomForbiddenCataclysm");
+                DoomCataclysmBehaviour doomBehaviour = doomGo.AddComponent<DoomCataclysmBehaviour>();
+                doomBehaviour.Launch(skyRiftHandle, climaxCenter, profile, owner, this, castSeed, IsCasterOwner(owner));
+                yield break;
+            }
+
             // Magias de 3º Círculo exigem tempo de conjuração (2.0s) com animação épica + círculo ritual!
             if (isThirdCircleRoot)
             {
@@ -153,7 +181,9 @@ namespace MagicWorld.Magic.Execution
                 if (!Mathf.Approximately(powerScale, 1f))
                     primaryProf = primaryProf.CloneWithPowerScale(powerScale);
 
-                CircleCombineMode subLink = count >= 3 ? link12 : CircleCombineMode.Fusion;
+                CircleCombineMode subLink = count >= 3 && link12 == CircleCombineMode.OnHitTrigger
+                    ? CircleCombineMode.OnHitTrigger
+                    : CircleCombineMode.Fusion;
                 SpellBlueprint payload = BuildSubPayload(bp, startIndex: 1, subLink);
                 Vector3 origin = ResolveOrigin(primaryCircle.location, castOrigin, aimPoint);
                 Vector3 dir = ResolveLaunchDirection(primaryCircle.location, origin, aimDir, aimPoint);
@@ -161,49 +191,9 @@ namespace MagicWorld.Magic.Execution
                 yield break;
             }
 
-            // 2. Conector 0->1 é HOSPEDEIRO (Host): C0 é o corpo/projetor e C1(..C2) é o passageiro/matéria projetada!
-            if (link01 == CircleCombineMode.Host && count >= 2)
-            {
-                MagicCircleData hostCircle = bp.circles[0];
-                ResolvedElementProfile hostProf = ElementalFusionResolver.GetBaseProfile(
-                    hostCircle.element != MagicElement.None ? hostCircle.element : MagicElement.Ignis);
-                if (!Mathf.Approximately(powerScale, 1f))
-                    hostProf = hostProf.CloneWithPowerScale(powerScale);
-
-                CircleCombineMode subLink = count >= 3 ? link12 : CircleCombineMode.Fusion;
-                SpellBlueprint payloadBlueprint = BuildSubPayload(bp, startIndex: 1, subLink);
-                ResolvedElementProfile payloadProf = ElementalFusionResolver.Resolve(payloadBlueprint);
-                if (!Mathf.Approximately(powerScale, 1f))
-                    payloadProf = payloadProf.CloneWithPowerScale(powerScale);
-
-                // Quadra (Surgo) em modo Host -> Projetor / Lente Direcional acoplada à frente do conjurador!
-                if (hostCircle.shape == InvocationShape.Quadra && hostCircle.location == CastLocation.Surgo)
-                {
-                    GameObject projGo = new GameObject($"QuadraProjector_{hostCircle.element}_{payloadProf.DialectWord}");
-                    projGo.transform.position = castOrigin;
-                    QuadraProjectorBehaviour projector = projGo.AddComponent<QuadraProjectorBehaviour>();
-                    projector.Initialize(hostCircle, hostProf, payloadBlueprint.PrimaryCircle, payloadProf, owner, this, aimDir, castSeed);
-                    yield break;
-                }
-
-                Vector3 origin = ResolveOrigin(hostCircle.location, castOrigin, aimPoint);
-                Vector3 dir = ResolveLaunchDirection(hostCircle.location, origin, aimDir, aimPoint);
-
-                ISpellHost host = ExecuteSingleCircle(bp, hostCircle, hostProf, owner, origin, dir, aimPoint, castSeed, onHitPayload: null);
-                if (host != null && payloadBlueprint != null && !payloadBlueprint.IsEmpty)
-                {
-                    BindHostToPassenger(host, payloadBlueprint, owner, castSeed + 53, powerScale * HostPulsePowerScale);
-                }
-                else if (payloadBlueprint != null && !payloadBlueprint.IsEmpty)
-                {
-                    ExecuteResolvedSpell(payloadBlueprint, owner, origin, dir, aimPoint, castSeed + 53, powerScale * SingleTriggerPowerScale);
-                }
-                yield break;
-            }
-
-            // 3. Conector 0->1 é FUSÃO, mas há um 3º círculo ligado por GATILHO ou HOSPEDEIRO (link12)!
+            // 2. Conector 0->1 é FUSÃO, mas há um 3º círculo ligado por GATILHO (link12)!
             // Ex: (Aqua + Ventus = Glacies) [Fusion] -> [OnHitTrigger] -> Penta Gravis!
-            if (count >= 3 && link01 == CircleCombineMode.Fusion && link12 != CircleCombineMode.Fusion)
+            if (count >= 3 && link01 == CircleCombineMode.Fusion && link12 == CircleCombineMode.OnHitTrigger)
             {
                 MagicCircleData fusedPrimaryCircle = bp.circles[0];
                 ResolvedElementProfile fusedPrimaryProf = ElementalFusionResolver.ResolveFusedRange(bp.circles, 0, 2);
@@ -213,37 +203,11 @@ namespace MagicWorld.Magic.Execution
                 SpellBlueprint tailPayload = BuildSubPayload(bp, startIndex: 2, CircleCombineMode.Fusion);
                 Vector3 origin = ResolveOrigin(fusedPrimaryCircle.location, castOrigin, aimPoint);
                 Vector3 dir = ResolveLaunchDirection(fusedPrimaryCircle.location, origin, aimDir, aimPoint);
-
-                if (link12 == CircleCombineMode.OnHitTrigger)
-                {
-                    ExecuteSingleCircle(bp, fusedPrimaryCircle, fusedPrimaryProf, owner, origin, dir, aimPoint, castSeed, onHitPayload: tailPayload);
-                    yield break;
-                }
-
-                if (link12 == CircleCombineMode.Host)
-                {
-                    if (fusedPrimaryCircle.shape == InvocationShape.Quadra && fusedPrimaryCircle.location == CastLocation.Surgo)
-                    {
-                        ResolvedElementProfile tailProf = ElementalFusionResolver.Resolve(tailPayload);
-                        if (!Mathf.Approximately(powerScale, 1f))
-                            tailProf = tailProf.CloneWithPowerScale(powerScale);
-                        GameObject projGo = new GameObject($"QuadraProjector_{fusedPrimaryProf.DialectWord}_{tailProf.DialectWord}");
-                        projGo.transform.position = castOrigin;
-                        QuadraProjectorBehaviour projector = projGo.AddComponent<QuadraProjectorBehaviour>();
-                        projector.Initialize(fusedPrimaryCircle, fusedPrimaryProf, tailPayload.PrimaryCircle, tailProf, owner, this, aimDir, castSeed);
-                        yield break;
-                    }
-
-                    ISpellHost fusedHost = ExecuteSingleCircle(bp, fusedPrimaryCircle, fusedPrimaryProf, owner, origin, dir, aimPoint, castSeed, onHitPayload: null);
-                    if (fusedHost != null && tailPayload != null && !tailPayload.IsEmpty)
-                        BindHostToPassenger(fusedHost, tailPayload, owner, castSeed + 53, powerScale * HostPulsePowerScale);
-                    else if (tailPayload != null && !tailPayload.IsEmpty)
-                        ExecuteResolvedSpell(tailPayload, owner, origin, dir, aimPoint, castSeed + 53, powerScale * SingleTriggerPowerScale);
-                    yield break;
-                }
+                ExecuteSingleCircle(bp, fusedPrimaryCircle, fusedPrimaryProf, owner, origin, dir, aimPoint, castSeed, onHitPayload: tailPayload);
+                yield break;
             }
 
-            // 4. Modo FUSÃO / EMPILHAMENTO completo (1, 2 ou 3 círculos em Fusion):
+            // 3. Modo FUSÃO / EMPILHAMENTO completo (1, 2 ou 3 círculos em Fusion):
             MagicCircleData fusedCircle = bp.circles[0];
             Vector3 fusedOrigin = ResolveOrigin(fusedCircle.location, castOrigin, aimPoint);
             Vector3 fusedDir = ResolveLaunchDirection(fusedCircle.location, fusedOrigin, aimDir, aimPoint);
@@ -262,42 +226,23 @@ namespace MagicWorld.Magic.Execution
             GameObject cataclysmTelegraph = null;
             if (prof != null && prof.IsCataclysm && owner != null)
             {
-                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowCataclysmBanner(prof.Cataclysm, prof.DisplayName, prof.PrimaryColor);
+                string bannerTitle = !string.IsNullOrEmpty(prof.DialectWord) ? prof.DialectWord : prof.Cataclysm.ToString();
+                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowCataclysmBanner(prof.Cataclysm, prof.DisplayName, prof.PrimaryColor, bannerTitle);
                 SpellAudioLibrary.PlayCataclysmCastBoom(owner.transform.position);
                 cataclysmTelegraph = FusionSignatureEffects.SpawnCataclysmCastTelegraph(prof.Cataclysm, owner.transform.position, prof);
             }
 
-            // Spawna Círculo Ritual Grandioso de 3 Camadas ao redor do mago durante a conjuração
-            SpellElementFlyweight fw = SpellElementFlyweight.Get(prof);
-            Material sharedMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+            // Spawna Torre Monumental de 5 Círculos Mágicos HDR Empilhados ao redor e acima do mago (estilo Explosion / Ritual 3º Círculo!)
+            Color exactElemCol = LuminousAoECircleBuilder.ResolveExactElementColor(prof);
             GameObject ritualRoot = new GameObject($"GrandThirdCircleRitual_{prof?.DialectWord ?? "Arcane"}");
-            Transform[] rings = new Transform[3];
-            float[] radii = { 2.6f, 1.85f, 1.15f };
-            float[] heights = { 0.14f, 1.15f, 2.25f };
-            for (int r = 0; r < 3; r++)
-            {
-                GameObject ringGo = new GameObject($"RitualRing_{r}");
-                ringGo.transform.SetParent(ritualRoot.transform, false);
-                ringGo.transform.localPosition = Vector3.up * heights[r];
-                LineRenderer lr = ringGo.AddComponent<LineRenderer>();
-                lr.useWorldSpace = false;
-                lr.loop = true;
-                const int segs = 36;
-                lr.positionCount = segs;
-                lr.startWidth = 0.14f - r * 0.025f;
-                lr.endWidth = lr.startWidth;
-                lr.sharedMaterial = sharedMat;
-                lr.startColor = r == 1 ? fw.SecondaryColor : fw.PrimaryColor;
-                lr.endColor = fw.HdrCoreColor;
-                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                SpellElementFlyweight.ApplyColorWithPropertyBlock(lr, lr.startColor, fw.HdrCoreColor);
-                for (int i = 0; i < segs; i++)
-                {
-                    float a = (i / (float)segs) * Mathf.PI * 2f;
-                    lr.SetPosition(i, new Vector3(Mathf.Cos(a) * radii[r], 0f, Mathf.Sin(a) * radii[r]));
-                }
-                rings[r] = ringGo.transform;
-            }
+            GameObject stackedTower = LuminousAoECircleBuilder.CreateStackedRitualSkyCircles(
+                ritualRoot.transform,
+                "GrandRitualStackedTower",
+                baseRadius: prof != null && prof.IsCataclysm ? 3.8f : 2.8f,
+                elementColor: exactElemCol,
+                tiers: 5,
+                heightStep: prof != null && prof.IsCataclysm ? 4.8f : 3.4f,
+                intensity: 3.4f);
 
             float elapsed = 0f;
             bool cancelled = false;
@@ -319,12 +264,11 @@ namespace MagicWorld.Magic.Execution
 
                 ritualRoot.transform.position = owner.transform.position;
                 if (cataclysmTelegraph != null) cataclysmTelegraph.transform.position = owner.transform.position;
-                for (int r = 0; r < 3; r++)
+                if (stackedTower != null)
                 {
-                    float dirSign = r % 2 == 0 ? 1f : -1f;
-                    rings[r].Rotate(0f, dirSign * (90f + p * 260f) * dt, 0f, Space.Self);
-                    float s = Mathf.Lerp(0.35f, 1.15f, p);
-                    rings[r].localScale = Vector3.one * s;
+                    float s = Mathf.Lerp(0.32f, 1.18f, 1f - (1f - p) * (1f - p));
+                    stackedTower.transform.localScale = Vector3.one * s;
+                    stackedTower.transform.Rotate(0f, (42f + p * 110f) * dt, 0f, Space.Self);
                 }
 
                 yield return null;
@@ -334,6 +278,120 @@ namespace MagicWorld.Magic.Execution
             Destroy(ritualRoot);
             _isCastingThirdCircle = false;
             onComplete?.Invoke(!cancelled);
+        }
+
+        /// <summary>
+        /// Ritual proibido de 3.0s exclusivo de DOOM (6-6-6):
+        /// - Silencia a música da arena instantaneamente (terror psicológico)
+        /// - Exibe faixa preta minimalista "D O O M" tremendo na tela (sem explicação)
+        /// - 3 badaladas graves de sino de catedral (t=0s, 1s, 2s) + Sub-Bass Drop
+        /// - Rasga lentamente o Olho Abissal 3D no céu em penumbra carmesim-negra
+        /// - Interrompível se o mago for atordoado, congelado ou abatido antes da 3ª badalada!
+        /// </summary>
+        private IEnumerator DoomForbiddenCastRoutine(
+            CombatantIdentity owner,
+            Vector3 initialArenaTarget,
+            System.Action<bool, DoomCataclysmBehaviour.SkyRiftVisualHandle> onComplete)
+        {
+            _isCastingThirdCircle = true;
+            NetworkMagePlayer mage = owner != null ? owner.GetComponent<NetworkMagePlayer>() : null;
+            NetworkCombatant combatant = owner != null ? owner.GetComponent<NetworkCombatant>() : null;
+            Vector3 ownerPos = owner != null ? owner.transform.position : initialArenaTarget;
+
+            // 1) Silêncio absoluto na música da arena + Banner preto "D O O M" + 1ª badalada + Sub-Bass Drop
+            ArenaMusicManager.Instance?.DuckForSeconds(9.8f, fadeOutSec: 0.12f, fadeInSec: 2.2f);
+            MagicWorld.Magic.UI.CombatEventBannerHUD.ShowDoomBanner(DoomCataclysmBehaviour.CastDuration + 0.55f);
+            SpellAudioLibrary.PlayDoomCathedralBell(ownerPos, tollIndex: 0);
+            SpellAudioLibrary.PlayDoomSubBassDrop(ownerPos);
+
+            // Levita o conjurador exposto no ar durante os 3.0s de ritual
+            if (mage != null)
+            {
+                mage.TriggerGrandCastAnimation(DoomCataclysmBehaviour.CastDuration);
+                if (IsCasterOwner(owner))
+                    mage.RequestAnchorHover(DoomCataclysmBehaviour.CastDuration + 0.15f);
+            }
+
+            // 2) Abre a Fenda Dimensional / Olho Abissal no céu + penumbra carmesim-negra
+            DoomCataclysmBehaviour.SkyRiftVisualHandle skyRift = DoomCataclysmBehaviour.SpawnSkyRiftOverhead(initialArenaTarget);
+
+            // Selo proibido carmesim-negro girando sob o conjurador
+            GameObject casterSealRoot = new GameObject("DoomCasterRitualSeal");
+            casterSealRoot.transform.position = ownerPos;
+            GameObject casterTower = LuminousAoECircleBuilder.CreateStackedRitualSkyCircles(
+                casterSealRoot.transform,
+                "DoomRitualStackedCircles",
+                baseRadius: 4.4f,
+                elementColor: new Color(0.92f, 0.05f, 0.14f, 1f),
+                tiers: 3,
+                heightStep: 3.6f,
+                intensity: 3.4f);
+
+            float elapsed = 0f;
+            bool bell2Played = false;
+            bool bell3Played = false;
+            bool cancelled = false;
+
+            while (elapsed < DoomCataclysmBehaviour.CastDuration)
+            {
+                float dt = Time.deltaTime;
+                elapsed += dt;
+                float u = Mathf.Clamp01(elapsed / DoomCataclysmBehaviour.CastDuration);
+
+                if (owner == null || (combatant != null && combatant.IsDead) || (mage != null && (mage.IsStunned || mage.IsFrozen)))
+                {
+                    cancelled = true;
+                    break;
+                }
+
+                // 2ª badalada em 1.0s e 3ª badalada em 2.0s com tremores crescentes
+                if (!bell2Played && elapsed >= 1.0f)
+                {
+                    bell2Played = true;
+                    SpellAudioLibrary.PlayDoomCathedralBell(owner.transform.position, tollIndex: 1);
+                    if (NetworkMagePlayer.LocalPlayer != null)
+                        NetworkMagePlayer.LocalPlayer.TriggerCameraMicroShake(0.14f, 0.28f);
+                }
+                if (!bell3Played && elapsed >= 2.0f)
+                {
+                    bell3Played = true;
+                    SpellAudioLibrary.PlayDoomCathedralBell(owner.transform.position, tollIndex: 2);
+                    if (NetworkMagePlayer.LocalPlayer != null)
+                        NetworkMagePlayer.LocalPlayer.TriggerCameraMicroShake(0.24f, 0.34f);
+                }
+
+                // Rasga o Olho Abissal progressivamente de fenda fina (0.04) até totalmente escancarado (1.0)
+                float openAmt = Mathf.SmoothStep(0.03f, 1.0f, u);
+                if (skyRift != null)
+                {
+                    skyRift.ApplyEyeState(openAmt, pulseIntensity: 0.6f + u * 1.2f, slitWidth: Mathf.Lerp(0.14f, 0.10f, u), alpha: 1.0f);
+                    if (skyRift.PenumbraToken >= 0)
+                        EclipsePenumbraAtmosphereController.SetWeight(skyRift.PenumbraToken, Mathf.SmoothStep(0.15f, 1.0f, u), isCrimson: true);
+                    if (skyRift.HaloRingTransform != null)
+                        skyRift.HaloRingTransform.Rotate(0f, (18f + u * 35f) * dt, 0f, Space.Self);
+                }
+
+                casterSealRoot.transform.position = owner.transform.position;
+                if (casterTower != null)
+                    casterTower.transform.Rotate(0f, -(45f + u * 120f) * dt, 0f, Space.Self);
+
+                yield return null;
+            }
+
+            Destroy(casterSealRoot);
+            _isCastingThirdCircle = false;
+
+            if (cancelled)
+            {
+                MagicWorld.Magic.UI.CombatEventBannerHUD.HideDoomBannerImmediate();
+                ArenaMusicManager.Instance?.CancelDuckAndRestore(1.2f);
+                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("DOOM INTERROMPIDO!", new Color(1f, 0.35f, 0.35f), 1.8f);
+                if (skyRift != null) StartCoroutine(DoomCataclysmBehaviour.CollapseInterruptedRiftRoutine(skyRift));
+                onComplete?.Invoke(false, null);
+                yield break;
+            }
+
+            onComplete?.Invoke(true, skyRift);
         }
 
         private static SpellBlueprint BuildSubPayload(SpellBlueprint bp, int startIndex, CircleCombineMode subMode)
@@ -385,6 +443,31 @@ namespace MagicWorld.Magic.Execution
             SpellVisualAssembler.SpawnCastMuzzleFlash(prof, origin, dir);
             SpellCameraFeedback.NotifySpellCast(owner, bp, circle, prof);
 
+            // Dispara variação de animação Mixamo adequada ao arquétipo conjurado (Quick / Heavy / Area / Channel)
+            if (owner != null)
+            {
+                NetworkMagePlayer casterMage = owner.GetComponent<NetworkMagePlayer>();
+                if (casterMage != null)
+                {
+                    int castStyle = 0; // 0=Quick (1H Magic Attack)
+                    float channelDur = 0f;
+                    if (circle.shape == InvocationShape.Penta)
+                        castStyle = 2; // 2=Area (2H Cast Spell)
+                    else if ((circle.shape == InvocationShape.Trias && circle.effectMode == SpellEffectMode.Flux) ||
+                             circle.shape == InvocationShape.Quadra)
+                    {
+                        castStyle = 3; // 3=Channel (1H Cast Spell)
+                        channelDur = circle.shape == InvocationShape.Trias
+                            ? (prof != null && prof.IsFluxTriple ? ComputeFluxDuration(bp, prof) : 1.4f)
+                            : 0.75f;
+                    }
+                    else if (circle.effectMode == SpellEffectMode.Fragor || circle.effectMode == SpellEffectMode.Muta || (prof != null && prof.IsFusion))
+                        castStyle = 1; // 1=Heavy (2H Magic Attack)
+
+                    casterMage.TriggerCastAnimation(castStyle, channelDur);
+                }
+            }
+
             // Conjurar Lux (ex: Orbis Lux) remove imediatamente Cegueira de Umbra!
             if (owner != null && (circle.element == MagicElement.Lux || (prof != null && prof.BaseElement == MagicElement.Lux)))
             {
@@ -396,30 +479,19 @@ namespace MagicWorld.Magic.Execution
 
             switch (circle.shape)
             {
-                case InvocationShape.Orbis:
-                    return ExecuteOrbis(bp, circle, prof, owner, origin);
                 case InvocationShape.Trias:
                     ExecuteTrias(bp, circle, prof, owner, origin, dir, aimPoint, castSeed, onHitPayload);
                     return null;
                 case InvocationShape.Penta:
                     return ExecutePenta(bp, circle, prof, owner, origin, dir, aimPoint, castSeed, onHitPayload);
                 case InvocationShape.Quadra:
+                case InvocationShape.Orbis: // Legado de blueprints antigos: redireciona para Quadra Vallum (Muralha/Escudo)
+                    if (circle.shape == InvocationShape.Orbis) circle.location = CastLocation.Surgo;
                     return ExecuteQuadra(bp, circle, prof, owner, origin, dir, aimPoint);
-                case InvocationShape.Saltus:
-                    ExecuteSaltus(circle, prof, owner, dir, aimPoint, onHitPayload);
-                    return null;
                 case InvocationShape.Custos:
                     return ExecuteCustos(circle, prof, owner, dir, aimPoint);
             }
             return null;
-        }
-
-        private void ExecuteSaltus(MagicCircleData circle, ResolvedElementProfile prof, CombatantIdentity owner, Vector3 dir, Vector3 aimPoint, SpellBlueprint onHitPayload = null)
-        {
-            GameObject go = new GameObject($"Saltus_{circle.element}_{circle.effectMode}");
-            if (owner != null) go.transform.position = owner.transform.position;
-            SaltusMobilityBehaviour saltus = go.AddComponent<SaltusMobilityBehaviour>();
-            saltus.Execute(circle, prof, owner, this, dir, aimPoint, onHitPayload);
         }
 
         private ISpellHost ExecuteCustos(MagicCircleData circle, ResolvedElementProfile prof, CombatantIdentity owner, Vector3 dir, Vector3 aimPoint)
@@ -438,26 +510,6 @@ namespace MagicWorld.Magic.Execution
             SpellSentinel sentinel = go.AddComponent<SpellSentinel>();
             sentinel.Initialize(circle, prof, owner, this, spawnPos);
             return sentinel;
-        }
-
-        private ISpellHost ExecuteOrbis(SpellBlueprint bp, MagicCircleData circle, ResolvedElementProfile prof, CombatantIdentity owner, Vector3 origin)
-        {
-            Vector3 center = owner != null ? owner.transform.position + Vector3.up * 0.95f : origin;
-            float dur = circle.effectMode == SpellEffectMode.Fragor
-                ? 4.0f
-                : (circle.effectMode == SpellEffectMode.Pulsus ? 4.8f : (prof.HighStructureDurability ? 6.5f : 5.5f));
-
-            GameObject orb = SpellVisualAssembler.BuildOrbisVisual(circle, prof, owner != null ? owner.transform : null, center, dur);
-            orb.AddComponent<SpellCollisionVolume>().Initialize(bp, prof, owner);
-            OrbisAuraBehaviour aura = orb.AddComponent<OrbisAuraBehaviour>();
-            aura.Initialize(circle, prof, owner, this, dur);
-
-            if (circle.effectMode == SpellEffectMode.Flux)
-                SpellAudioLibrary.AttachFluxLoop(orb, prof, 0.52f);
-            else if (circle.effectMode == SpellEffectMode.Fragor)
-                SpellAudioLibrary.PlayImpact(prof, center);
-
-            return aura;
         }
 
         private void ExecuteTrias(SpellBlueprint bp, MagicCircleData circle, ResolvedElementProfile prof, CombatantIdentity owner, Vector3 origin, Vector3 dir, Vector3 aimPoint, int castSeed, SpellBlueprint onHitPayload = null)
@@ -620,6 +672,34 @@ namespace MagicWorld.Magic.Execution
             bool isSpargo = circle.trajectory == SpellTrajectory.Spargo;
             float[] spargoAngles = { -14f, 0f, 14f };
 
+            // Bloom estilo Zoltraak (Frieren): círculos menores, suaves e bem espalhados nas bordas (deixando o centro/mira limpo!)
+            Vector3[] spreadArcSlots = null;
+            if (useShoulderArc)
+            {
+                int slotCount = Mathf.Clamp(count, 3, 6);
+                spreadArcSlots = new Vector3[slotCount];
+                for (int b = 0; b < slotCount; b++)
+                {
+                    // Alterna esquerda/direita bem abertos (2.2m..4.1m lateral, alturas variadas) e levemente à frente do mago
+                    float side = (b % 2 == 0) ? -1f : 1f;
+                    int tier = b / 2;
+                    float lateral = side * (2.15f + tier * 0.95f);
+                    float vertical = (tier == 0 ? 1.15f : (tier == 1 ? 2.15f : -0.15f)) + ((b % 3) - 1) * 0.28f;
+                    float forwardOff = 1.05f + tier * 0.45f;
+                    Vector3 bPos = anchorCenter + right * lateral + up * vertical + fwd * forwardOff;
+                    spreadArcSlots[b] = bPos;
+                    Vector3 bDir = (aimTarget - bPos).sqrMagnitude > 0.25f ? (aimTarget - bPos).normalized : fwd;
+                    float r = 0.42f + (b % 2) * 0.10f;
+                    SpellVisualAssembler.SpawnShoulderMiniCircle(prof, bPos, bDir, life: 0.92f, radius: r, intensity: 2.15f);
+                }
+            }
+            else if (circle.location == CastLocation.Locus)
+            {
+                // Disparo único (Fragor/Spargo): rosácea compacta e sutil deslocada ao lado do cajado
+                Vector3 singlePos = origin + fwd * 0.55f + right * 0.55f + up * 0.22f;
+                SpellVisualAssembler.SpawnShoulderMiniCircle(prof, singlePos, fwd, life: 0.68f, radius: isHeavy ? 0.62f : 0.42f, intensity: 2.20f);
+            }
+
             for (int i = 0; i < count; i++)
             {
                 if (isSpargo)
@@ -640,14 +720,11 @@ namespace MagicWorld.Magic.Execution
                     Vector3 spawnPos;
                     Vector3 shotDir;
 
-                    if (useShoulderArc)
+                    if (useShoulderArc && spreadArcSlots != null && spreadArcSlots.Length > 0)
                     {
-                        float norm = count > 1 ? ((float)i / (count - 1)) * 2f - 1f : 0f;
-                        float arcAngle = norm * 65f * Mathf.Deg2Rad;
-                        Vector3 arcOffset = right * (Mathf.Sin(arcAngle) * 1.05f) + up * (Mathf.Cos(arcAngle) * 0.55f) + fwd * 0.75f;
-                        spawnPos = anchorCenter + arcOffset;
-                        shotDir = (aimTarget - spawnPos).normalized;
-                        SpellVisualAssembler.SpawnShoulderMiniCircle(prof, spawnPos - shotDir * 0.15f, shotDir, life: 0.65f);
+                        // Dispara exatamente de dentro dos círculos espalhados (sem duplicar círculos empilhados no centro!)
+                        spawnPos = spreadArcSlots[i % spreadArcSlots.Length];
+                        shotDir = (aimTarget - spawnPos).sqrMagnitude > 0.25f ? (aimTarget - spawnPos).normalized : fwd;
                     }
                     else
                     {
@@ -723,9 +800,8 @@ namespace MagicWorld.Magic.Execution
 
             ModularProjectileDriver driver = proj.AddComponent<ModularProjectileDriver>();
             int powerLevel = SpellClashSystem.ComputePowerLevel(bp);
-            driver.Initialize(prof, owner, this, circle.trajectory, circle.effectMode, pos, dir.normalized, aimTarget, baseSpeed, isHeavy, damageScale, shotSeed, onHitPayload, powerLevel);
             float maxLife = circle.effectMode == SpellEffectMode.Muta ? 9.0f : (circle.trajectory == SpellTrajectory.Reverbero || circle.trajectory == SpellTrajectory.Redeo ? 7.5f : 5.5f);
-            Destroy(proj, maxLife);
+            driver.Initialize(prof, owner, this, circle.trajectory, circle.effectMode, pos, dir.normalized, aimTarget, baseSpeed, isHeavy, damageScale, shotSeed, onHitPayload, powerLevel, maxLife);
         }
 
         public static bool IsBouncingRockProfile(ResolvedElementProfile prof, MagicElement fallbackElem = MagicElement.None)
@@ -805,7 +881,7 @@ namespace MagicWorld.Magic.Execution
             return netObj.HasStateAuthority;
         }
 
-        private static void CarveVoxelsAuthoritative(Vector3 pos, float radius, float debrisChance, CombatantIdentity owner = null)
+        public static void CarveVoxelsAuthoritative(Vector3 pos, float radius, float debrisChance, CombatantIdentity owner = null)
         {
             if (!IsCasterOwner(owner)) return;
             if (VoxelNetworkManager.Instance != null && VoxelNetworkManager.Instance.Object != null && VoxelNetworkManager.Instance.Object.IsValid)
@@ -1128,82 +1204,57 @@ namespace MagicWorld.Magic.Execution
             if (flatFwd.sqrMagnitude < 0.001f) flatFwd = owner != null ? owner.transform.forward : Vector3.forward;
             flatFwd.Normalize();
 
-            // Localização do Cerco / Moldar Terreno:
-            // - Surgo: Muralha Defensiva à Frente
-            // - Pons: Ponte / Rampa transitável inclinada na direção da mira (sobe montanhas / atravessa abismos!)
-            // - Columna: Pilar Elevador sob os pés (ou sob a mira se mirando longe) erguendo o jogador/alvo para o alto!
-            // - Locus: Prisão / Cerco ao redor do alvo mirado
-            Vector3 basePos;
-            if (circle.location == CastLocation.Pons && owner != null)
+            // QUADRA (3 modos esculpidos em Blender 5.0):
+            // 1) Locus  -> CARCER (Prisão fechada com teto, max 10s, 0 debuffs passivos, quebra só pelo elemento contraposto + Shatter Combo +25%!)
+            // 2) Circum -> CATENA (Corrente/grilhão rápido anti-voo de 3.5s, quebra voo Mach 2 e ancora em 2.8m!)
+            // 3) Surgo  -> VALLUM (Muralha curva 3D / escudo defensivo que absorve projéteis — substitui o antigo Orbis!)
+            if (circle.location == CastLocation.Locus)
             {
-                basePos = owner.transform.position + flatFwd * 1.4f + Vector3.up * 0.05f;
-            }
-            else if (circle.location == CastLocation.Columna)
-            {
-                // Se mirar perto ou para baixo, nasce sob os próprios pés como elevador; se mirar longe, nasce sob o alvo!
-                bool underSelf = owner != null && (dir.y < -0.25f || aimPoint.sqrMagnitude < 0.001f || Vector3.Distance(owner.transform.position, aimPoint) < 5.5f);
-                basePos = underSelf ? owner.transform.position : (aimPoint.sqrMagnitude > 0.001f ? aimPoint : origin);
-            }
-            else if (circle.location == CastLocation.Surgo && owner != null)
-            {
-                basePos = owner.transform.position + flatFwd * 4.2f;
-            }
-            else
-            {
-                basePos = aimPoint.sqrMagnitude > 0.001f ? aimPoint : (owner != null ? owner.transform.position + flatFwd * 8f : origin);
+                Vector3 carcerPos = aimPoint.sqrMagnitude > 0.001f
+                    ? aimPoint
+                    : (owner != null ? owner.transform.position + flatFwd * 8.5f : origin);
+                GameObject carcerGo = new GameObject($"QuadraCarcer_{prof.DialectWord}");
+                QuadraCarcerBehaviour carcer = carcerGo.AddComponent<QuadraCarcerBehaviour>();
+                carcer.Initialize(bp, circle, prof, owner, this, carcerPos);
+                return null;
             }
 
-            bool isEarthStructure = circle.element == MagicElement.Terra || (prof != null && prof.HighStructureDurability);
-            bool isTerrainTool = circle.location == CastLocation.Pons || circle.location == CastLocation.Columna;
-            float dur = isEarthStructure
-                ? QuadraZoneBehaviour.TerraStructureDuration
-                : (isTerrainTool ? 24.0f : (circle.effectMode == SpellEffectMode.Fragor ? 4.2f : 6.2f));
-            float zoneRadius = circle.location == CastLocation.Surgo ? 2.8f : 3.4f;
-
-            GameObject root;
-            if (circle.location == CastLocation.Pons || circle.location == CastLocation.Columna)
+            if (circle.location == CastLocation.Circum)
             {
-                root = new GameObject($"Quadra_{circle.location}_{prof.DialectWord}");
-                root.transform.position = basePos;
-                root.transform.rotation = Quaternion.LookRotation(flatFwd, Vector3.up);
-                Destroy(root, dur);
-            }
-            else
-            {
-                root = SpellVisualAssembler.BuildQuadraStructure(circle, prof, basePos, flatFwd, dur);
+                Vector3 launchOrigin = owner != null ? owner.transform.position + Vector3.up * 1.4f + flatFwd * 0.6f : origin;
+                Vector3 launchDir = dir.sqrMagnitude > 0.001f ? dir.normalized : flatFwd;
+                GameObject catenaGo = new GameObject($"QuadraCatena_{prof.DialectWord}");
+                QuadraCatenaBehaviour catena = catenaGo.AddComponent<QuadraCatenaBehaviour>();
+                catena.Initialize(circle, prof, owner, launchOrigin, launchDir);
+                return null;
             }
 
-            root.AddComponent<SpellCollisionVolume>().Initialize(bp, prof, owner);
-            QuadraZoneBehaviour zone = root.AddComponent<QuadraZoneBehaviour>();
-            zone.Initialize(circle, prof, owner, this, zoneRadius, dur, dir);
-
-            if (IsCasterOwner(owner) && circle.location != CastLocation.Pons && circle.location != CastLocation.Columna)
+            // Padrão / Surgo (e fallback seguro para blueprints antigos de Orbis/Pons/Columna) -> VALLUM!
+            Vector3 wallPos = owner != null
+                ? owner.transform.position + flatFwd * 4.0f
+                : (aimPoint.sqrMagnitude > 0.001f ? aimPoint : origin);
+            if (VoxelWorldManager.Instance != null)
             {
-                ApplyAreaEffectAuthoritative(basePos, zoneRadius, prof, owner, prof.BaseDamage * 0.45f);
-                if (circle.effectMode == SpellEffectMode.Fragor)
-                {
-                    StartCoroutine(QuadraFragorShatterRoutine(basePos, prof, owner, dur - 0.15f));
-                }
+                float groundY = VoxelWorldManager.Instance.GetSurfaceHeightBilinear(wallPos.x, wallPos.z);
+                if (Mathf.Abs(wallPos.y - groundY) < 4.5f)
+                    wallPos.y = groundY;
             }
 
-            return zone;
+            GameObject vallumGo = new GameObject($"QuadraVallum_{prof.DialectWord}");
+            QuadraVallumBehaviour vallum = vallumGo.AddComponent<QuadraVallumBehaviour>();
+            vallum.Initialize(bp, circle, prof, owner, wallPos, flatFwd);
+            return null;
         }
 
-        private IEnumerator QuadraFragorShatterRoutine(Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, float delay)
+        public void ApplyAreaEffectAuthoritative(Vector3 center, float radius, ResolvedElementProfile prof, CombatantIdentity owner, float damage, float verticalHeight = 0f)
         {
-            yield return new WaitForSeconds(Mathf.Max(0.5f, delay));
-            SpellAudioLibrary.PlayImpact(prof, center);
-            ArcaneCombatUtils.SpawnBurst(center + Vector3.up, 4.5f, prof.PrimaryColor, null);
-            ApplyAreaEffectAuthoritative(center, 4.8f, prof, owner, prof.BaseDamage * 1.2f);
-            CarveVoxelsAuthoritative(center, prof.VoxelExplosionRadius, 0.35f, owner);
+            // Notifica qualquer CARCER próximo (em todos os clientes para que a quebra / Shatter Combo sincronize visualmente!)
+            QuadraCarcerBehaviour.NotifyHitNearPosition(
+                center, radius, owner, prof != null ? prof.BaseElement : MagicElement.None, prof, damage, this);
+            ApplyAreaEffectInternal(center, radius, prof, owner, damage, allowElementalReactions: true, verticalHeight: verticalHeight);
         }
 
-        public void ApplyAreaEffectAuthoritative(Vector3 center, float radius, ResolvedElementProfile prof, CombatantIdentity owner, float damage)
-        {
-            ApplyAreaEffectInternal(center, radius, prof, owner, damage, allowElementalReactions: true);
-        }
-
-        private void ApplyAreaEffectInternal(Vector3 center, float radius, ResolvedElementProfile prof, CombatantIdentity owner, float damage, bool allowElementalReactions)
+        private void ApplyAreaEffectInternal(Vector3 center, float radius, ResolvedElementProfile prof, CombatantIdentity owner, float damage, bool allowElementalReactions, float verticalHeight = 0f)
         {
             if (!IsCasterOwner(owner)) return;
 
@@ -1212,15 +1263,19 @@ namespace MagicWorld.Magic.Execution
                 ? (ownerNetObj.StateAuthority != Fusion.PlayerRef.None ? ownerNetObj.StateAuthority : ownerNetObj.InputAuthority)
                 : Fusion.PlayerRef.None;
 
-            // Química Ambiental de Terreno (VoxelSurfaceStateManager)
+            // Química Ambiental de Terreno (VoxelSurfaceStateManager) + Reacoes Fisicas no Mundo (Grama GPU, Arvores, Pilares, Lago, Superficies)
             if (allowElementalReactions && prof != null)
             {
                 Vector3 windDir = owner != null ? owner.transform.forward : Vector3.forward;
                 VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(center, Mathf.Clamp(radius * 0.85f, 1.0f, 5.0f), prof.BaseElement, attackerRef, prof.Fusion, windDir);
+                EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(center, Mathf.Clamp(radius * 1.35f, 3.2f, 20.0f), prof, owner, windDir);
             }
 
             System.Collections.Generic.HashSet<int> hitCombatants = new System.Collections.Generic.HashSet<int>();
-            Collider[] hits = Physics.OverlapSphere(center, radius, ~0, QueryTriggerInteraction.Collide);
+            // Para Pilares Beam (verticalHeight > 0), aplica dano em TODO o comprimento vertical (chão até o céu!)
+            Collider[] hits = verticalHeight > 0.5f
+                ? Physics.OverlapCapsule(center, center + Vector3.up * verticalHeight, radius, ~0, QueryTriggerInteraction.Collide)
+                : Physics.OverlapSphere(center, radius, ~0, QueryTriggerInteraction.Collide);
             for (int i = 0; i < hits.Length; i++)
             {
                 // Detona armadilhas mágicas atingidas por qualquer magia em área (reação em cadeia)
@@ -1228,6 +1283,14 @@ namespace MagicWorld.Magic.Execution
                 if (hitTrap != null && hitTrap.IsArmed)
                 {
                     hitTrap.TriggerTrap(center);
+                    continue;
+                }
+
+                // Muralha defensiva VALLUM inimiga absorve parte do impacto de área
+                QuadraVallumBehaviour hitVallum = hits[i].GetComponentInParent<QuadraVallumBehaviour>();
+                if (hitVallum != null && !hitVallum.IsBroken && hitVallum.Owner != owner && hitCombatants.Add(hitVallum.gameObject.GetHashCode()))
+                {
+                    hitVallum.AbsorbHit(Mathf.Max(14f, damage * 0.65f), center);
                     continue;
                 }
 
@@ -1278,7 +1341,6 @@ namespace MagicWorld.Magic.Execution
                             targetMage.RequestApplyControlDebuff(0.45f, 0.45f, 1.4f, rootDuration: 1.1f);
                         }
                         ChanneledBeamController.InterruptForOwner(target);
-                        QuadraProjectorBehaviour.InterruptForOwner(target);
                         ArcaneCombatUtils.SpawnBurst(hitPoint, 2.8f, new Color(0.95f, 0.98f, 0.30f), null);
                         Debug.Log($"[ElementalChemistry] ELETROCHOQUE (Aqua + Fulgur) em '{target.PlayerId}'! Dano={effectiveDamage:0.0} | Stun=1.4s");
                     }
@@ -1288,7 +1350,6 @@ namespace MagicWorld.Magic.Execution
                         tracker.ApplyStun(0.8f);
                         if (targetMage != null) targetMage.RequestApplyStun(0.8f);
                         ChanneledBeamController.InterruptForOwner(target);
-                        QuadraProjectorBehaviour.InterruptForOwner(target);
                     }
                     // Reação 2: GELO (Glacies) -> 3 acúmulos = Congelado 2.5s; se já estiver Molhado (Aqua) = 1 único hit congela!
                     else if (isIce)
@@ -1378,11 +1439,11 @@ namespace MagicWorld.Magic.Execution
                 {
                     Vector3 delta = target.transform.position - center;
                     Vector3 pushDir = delta.sqrMagnitude > 0.01f ? delta.normalized : Vector3.up;
-                    Vector3 force = prof.PullsObjects ? (-pushDir * 10f) : (pushDir * 12f + Vector3.up * 5f);
+                    Vector3 force = prof.PullsObjects ? (-pushDir * 20f) : (pushDir * 12f + Vector3.up * 5f);
                     bool isVentusPush = !prof.PullsObjects && (prof.BaseElement == MagicElement.Ventus || prof.Fusion == ElementalFusion.Vortex);
 
-                    if (targetMage != null && isVentusPush)
-                        targetMage.RequestApplyExternalPull(force, isVentusKnockback: true);
+                    if (targetMage != null && (isVentusPush || prof.PullsObjects))
+                        targetMage.RequestApplyExternalPull(force, isVentusKnockback: isVentusPush);
 
                     PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
                     if (imp != null)
@@ -1392,6 +1453,13 @@ namespace MagicWorld.Magic.Execution
                         imp.AddImpulse(isVentusPush && onFrozen ? force * 1.8f : force);
                     }
                 }
+            }
+
+            // Magias com Gravis puxam TAMBÉM projéteis/magias próximas e o próprio jogador se estiver no alcance!
+            if (prof != null && (prof.PullsObjects || prof.BaseElement == MagicElement.Gravis))
+            {
+                MagicWorld.Magic.Execution.Fields.GravityWellField.ApplyImplosionImpulse(
+                    center + Vector3.up * 0.8f, Mathf.Clamp(radius * 1.65f, 9f, 24f), 20f, owner, affectOwner: true);
             }
         }
 
@@ -1464,13 +1532,18 @@ namespace MagicWorld.Magic.Execution
         private bool _redeoReturning;
         private readonly System.Collections.Generic.HashSet<int> _redeoHitTargets = new System.Collections.Generic.HashSet<int>();
 
-        // Muta (Bomba-Relógio Adesiva 2.5s +35% dano)
+        // Muta (Bomba-Relógio Adesiva 2.5s +35% dano) & Expiração controlada
         private bool _mutaStuck;
         private Transform _mutaStickTarget;
         private Vector3 _mutaLocalOffset;
+        private float _maxLifetime = 5.5f;
+        private bool _hasDetonated;
+        private bool _telekinesisHeld;
 
         public bool IsRedeoReturning => _redeoReturning;
         public bool IsMutaStuck => _mutaStuck;
+        public bool HasDetonated => _hasDetonated;
+        public bool IsTelekinesisHeld => _telekinesisHeld;
         public ResolvedElementProfile Profile => _profile;
 
         public int BouncesCompleted { get; private set; }
@@ -1482,7 +1555,47 @@ namespace MagicWorld.Magic.Execution
         public CombatantIdentity OwnerIdentity => _owner;
         public Fusion.PlayerRef CasterRef => _casterRef;
         public Vector3 CurrentPosition => transform.position;
-        public bool IsClashActive => !_impacted && gameObject.activeInHierarchy;
+        public bool IsClashActive => !_impacted && !_telekinesisHeld && gameObject.activeInHierarchy;
+
+        public void SetTelekinesisHeld(bool held)
+        {
+            _telekinesisHeld = held;
+            if (held)
+            {
+                _age = Mathf.Min(_age, _maxLifetime * 0.35f);
+                if (_rb != null)
+                {
+                    _rb.linearVelocity = Vector3.zero;
+                    _rb.angularVelocity = Vector3.zero;
+                }
+            }
+        }
+
+        public void ReleaseTelekinesisThrow(Vector3 direction, float throwSpeed, CombatantIdentity newOwner, Fusion.PlayerRef newCasterRef)
+        {
+            _telekinesisHeld = false;
+            if (_impacted || _hasDetonated || _rb == null) return;
+            Vector3 dir = direction.sqrMagnitude > 0.001f ? direction.normalized : _axisDir;
+            _speed = Mathf.Max(throwSpeed, _speed * 1.35f);
+            _axisDir = dir;
+            _trajectory = SpellTrajectory.Vor;
+            _age = 0f;
+            _maxLifetime = Mathf.Max(_maxLifetime, 5.0f);
+            _powerLevel = Mathf.Max(_powerLevel + 1, 2);
+            _damageScale = Mathf.Min(2.0f, _damageScale * 1.2f);
+            _casterRef = newCasterRef;
+            if (newOwner != null) _owner = newOwner;
+            _rb.linearVelocity = dir * _speed;
+            AlignRotationToVelocity(dir);
+
+            Collider projCol = GetComponent<Collider>();
+            if (projCol != null && newOwner != null)
+            {
+                Collider[] ownerCols = newOwner.GetComponentsInChildren<Collider>(true);
+                for (int i = 0; i < ownerCols.Length; i++)
+                    if (ownerCols[i] != null) Physics.IgnoreCollision(projCol, ownerCols[i], true);
+            }
+        }
 
         public void ReducePowerFromClash(int newPowerLevel, float damageRatio)
         {
@@ -1492,8 +1605,9 @@ namespace MagicWorld.Magic.Execution
 
         public void ShatterFromClash(Vector3 clashPoint)
         {
-            if (_impacted) return;
+            if (_impacted || _hasDetonated) return;
             _impacted = true;
+            _hasDetonated = true;
             SpellClashSystem.UnregisterProjectile(this);
             // Dissipação suave do chassi modular VFX_Chassis_Trias (mantém o Trail sumindo por 0.3s sem corte seco)
             ModularSpellVfxController vfxCtrl = GetComponentInChildren<ModularSpellVfxController>();
@@ -1552,7 +1666,8 @@ namespace MagicWorld.Magic.Execution
             float damageScale = 1f,
             int shotSeed = 0,
             SpellBlueprint onHitPayload = null,
-            int powerLevel = 2)
+            int powerLevel = 2,
+            float maxLifetime = 5.5f)
         {
             _profile = profile;
             _owner = owner;
@@ -1568,6 +1683,8 @@ namespace MagicWorld.Magic.Execution
             _shotSeed = shotSeed;
             _onHitPayload = onHitPayload;
             _powerLevel = Mathf.Max(1, powerLevel);
+            _maxLifetime = Mathf.Max(0.5f, maxLifetime);
+            _hasDetonated = false;
             _rb = GetComponent<Rigidbody>();
             _initialScale = transform.localScale;
             AlignRotationToVelocity(_rb != null && _rb.linearVelocity.sqrMagnitude > 0.001f ? _rb.linearVelocity : _axisDir);
@@ -1598,10 +1715,17 @@ namespace MagicWorld.Magic.Execution
 
         private void FixedUpdate()
         {
-            if (_impacted || _mutaStuck || _rb == null) return;
+            if (_impacted || _hasDetonated || _mutaStuck || _telekinesisHeld || _rb == null) return;
             float dt = Time.fixedDeltaTime;
             _age += dt;
             if (_bounceCooldown > 0f) _bounceCooldown -= dt;
+
+            // Expiração natural ao fim do tempo máximo de vida -> explosão elemental de encerramento!
+            if (_age >= _maxLifetime)
+            {
+                ExpireWithElementalExplosion(transform.position);
+                return;
+            }
 
             // Identidade física em voo por Fusão / Elemento (TRIAS_CONCEPT_DESIGN_RULES.md)
             if (_profile != null && _trajectory != SpellTrajectory.Sequor && _trajectory != SpellTrajectory.Redeo)
@@ -1695,8 +1819,12 @@ namespace MagicWorld.Magic.Execution
                 Vector3 toOwner = returnTarget - transform.position;
                 if (toOwner.magnitude <= 1.5f)
                 {
+                    if (_hasDetonated || _impacted) return;
                     _impacted = true;
+                    _hasDetonated = true;
                     SpellClashSystem.UnregisterProjectile(this);
+                    ElementalEndExplosionVfx.Spawn(_profile, transform.position, baseScale: 0.72f);
+                    SpellAudioLibrary.PlayImpact(_profile, transform.position);
                     ModularSpellVfxController redeoVfx = GetComponentInChildren<ModularSpellVfxController>();
                     if (redeoVfx != null) redeoVfx.PlayImpactAndFade(transform.position);
                     Destroy(gameObject);
@@ -1832,7 +1960,7 @@ namespace MagicWorld.Magic.Execution
 
         private void OnTriggerEnter(Collider other)
         {
-            if (_impacted || other == null) return;
+            if (_impacted || _telekinesisHeld || other == null) return;
 
             // Spell Clash: colisão Projétil x Projétil inimigo no ar!
             IClashableProjectile otherProj = other.GetComponentInParent<IClashableProjectile>();
@@ -1912,14 +2040,33 @@ namespace MagicWorld.Magic.Execution
             DetonateAt(transform.position);
         }
 
-        private void DetonateAt(Vector3 pos)
+        private void ExpireWithElementalExplosion(Vector3 pos)
         {
-            if (_impacted) return;
+            if (_hasDetonated || _impacted) return;
+            _hasDetonated = true;
             _impacted = true;
 
-            SpellVisualAssembler.SpawnImpactExplosion(_profile, pos, _isHeavy ? 1.15f : 0.85f, withShockwaveDome: _isHeavy);
+            SpellClashSystem.UnregisterProjectile(this);
+            bool heavyEnd = _isHeavy || _effectMode == SpellEffectMode.Fragor || _effectMode == SpellEffectMode.Muta;
+            ElementalEndExplosionVfx.Spawn(_profile, pos, baseScale: heavyEnd ? 1.15f : 0.90f, isFragorOrMuta: heavyEnd, triggerImpactFrameAndShake: heavyEnd);
             SpellAudioLibrary.PlayImpact(_profile, pos);
-            ArcaneCombatUtils.SpawnBurst(pos, _profile != null ? _profile.VoxelExplosionRadius : 2f, _profile != null ? _profile.PrimaryColor : Color.cyan, null);
+
+            ModularSpellVfxController vfxCtrl = GetComponentInChildren<ModularSpellVfxController>();
+            if (vfxCtrl != null)
+                vfxCtrl.PlayImpactAndFade(pos);
+
+            Destroy(gameObject);
+        }
+
+        private void DetonateAt(Vector3 pos)
+        {
+            if (_hasDetonated || _impacted) return;
+            _hasDetonated = true;
+            _impacted = true;
+
+            bool heavyBlast = _isHeavy || _effectMode == SpellEffectMode.Fragor || _effectMode == SpellEffectMode.Muta;
+            SpellVisualAssembler.SpawnImpactExplosion(_profile, pos, heavyBlast ? 1.15f : 0.88f, withShockwaveDome: heavyBlast);
+            SpellAudioLibrary.PlayImpact(_profile, pos);
 
             if (_profile != null && _executor != null)
             {
@@ -1931,12 +2078,22 @@ namespace MagicWorld.Magic.Execution
                     explodeRadius *= 1.45f; // Poça de água mais larga!
                 _executor.ApplyAreaEffectAuthoritative(pos, Mathf.Max(2.2f, explodeRadius), _profile, _owner, dmg);
                 if (_profile.PullsObjects || _profile.BaseElement == MagicElement.Gravis)
-                    MagicWorld.Magic.Execution.Fields.GravityWellField.ApplyImplosionImpulse(pos, Mathf.Max(3.5f, explodeRadius * 1.4f), 11.5f, _owner);
+                {
+                    float pullRad = Mathf.Clamp(explodeRadius * 2.5f, 12f, 22f);
+                    MagicWorld.Magic.Execution.Fields.GravityWellField.ApplyImplosionImpulse(pos, pullRad, 22f, _owner, affectOwner: true);
+
+                    // Cria um poço gravitacional real breve (1.85s) no impacto de TRIAS Gravis para curvar magias e puxar jogadores (inclusive o próprio player!)
+                    GameObject wellGo = new GameObject("TriasGravisWell");
+                    wellGo.transform.position = pos;
+                    var well = wellGo.AddComponent<MagicWorld.Magic.Execution.Fields.GravityWellField>();
+                    well.ConfigureField(_profile, _owner, pullRad, 38f, Vector3.zero, affectOwner: true);
+                    Destroy(wellGo, 1.85f);
+                }
 
                 // Executa assinaturas exclusivas das 21 Fusões + Catalisador do 3º Elemento + 6 Cataclismos Triplos
                 FusionSignatureEffects.ExecuteImpactSignatures(pos, _axisDir, _profile, _owner, _executor);
-                // Interação ambiental universal (GPU grass bend/tint + lensing/heat distortion + detritos orbitais do terreno)
-                EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(pos, Mathf.Max(3.5f, explodeRadius * 1.6f), _profile);
+                // Interação ambiental universal + despejo de fluido 3D real com autoridade do dono (escorre e corrói por 20s!)
+                EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(pos, Mathf.Max(3.5f, explodeRadius * 1.6f), _profile, _owner, _axisDir);
 
                 bool isOwner = !NetworkAuthorityContext.IsOnline ||
                                (_owner != null && _owner.GetComponent<Fusion.NetworkObject>() != null && _owner.GetComponent<Fusion.NetworkObject>().HasStateAuthority) ||

@@ -4,11 +4,11 @@ Shader "Custom/MagicWorld/StylizedViscousSpell"
     {
         _BaseColor ("Base Color", Color) = (0.30, 0.19, 0.10, 1)
         _ShadowColor ("Shadow Color", Color) = (0.14, 0.08, 0.04, 1)
-        [HDR] _HighlightColor ("Wet Specular / Gloss Color", Color) = (0.9, 0.78, 0.65, 1)
-        [HDR] _RimColor ("Rim / Glow Color", Color) = (0.45, 0.32, 0.18, 1)
-        _WobbleAmp ("Wobble Amplitude", Range(0, 0.25)) = 0.08
-        _NoiseScale ("Noise Scale", Float) = 5.0
-        _ScrollSpeed ("Scroll Speed", Float) = -2.2
+        [HDR] _HighlightColor ("Wet Specular / Caustic Color", Color) = (1.1, 0.92, 0.78, 1)
+        [HDR] _RimColor ("Rim / Glow Color", Color) = (0.55, 0.42, 0.25, 1)
+        _WobbleAmp ("Wobble Amplitude", Range(0, 0.25)) = 0.09
+        _NoiseScale ("Voronoi Fluid Scale", Float) = 5.5
+        _ScrollSpeed ("Flow Scroll Speed", Float) = -2.4
     }
 
     SubShader
@@ -53,18 +53,45 @@ Shader "Custom/MagicWorld/StylizedViscousSpell"
                 float _ScrollSpeed;
             CBUFFER_END
 
+            float2 Hash22(float2 p)
+            {
+                p = float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)));
+                return frac(sin(p) * 43758.5453);
+            }
+
+            float Voronoi2D(float2 uv)
+            {
+                float2 i = floor(uv);
+                float2 f = frac(uv);
+                float md = 1.0;
+                [unroll]
+                for (int y = -1; y <= 1; y++)
+                {
+                    [unroll]
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        float2 nb = float2(x, y);
+                        float2 pt = Hash22(i + nb);
+                        pt = 0.5 + 0.42 * sin(_Time.y * 2.8 + 6.2831 * pt);
+                        float2 d = nb + pt - f;
+                        md = min(md, dot(d, d));
+                    }
+                }
+                return sqrt(md);
+            }
+
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
                 float t = _Time.y * (abs(_ScrollSpeed) + 2.5);
-                float wave1 = sin(IN.positionOS.x * 7.5 + t * 2.1) * cos(IN.positionOS.y * 6.5 - t * 1.7);
-                float wave2 = sin(IN.positionOS.z * 8.0 + t * 2.8);
-                float disp = (wave1 * 0.6 + wave2 * 0.4) * _WobbleAmp;
+                float wave1 = sin(IN.positionOS.x * 7.5 + t * 2.2) * cos(IN.positionOS.y * 6.8 - t * 1.8);
+                float wave2 = sin(IN.positionOS.z * 8.4 + t * 3.0);
+                float disp = (wave1 * 0.58 + wave2 * 0.42) * _WobbleAmp;
 
                 float3 displacedOS = IN.positionOS.xyz + normalize(IN.normalOS) * disp;
                 VertexPositionInputs posInputs = GetVertexPositionInputs(displacedOS);
                 OUT.positionCS = posInputs.positionCS;
-                OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
+                OUT.normalWS = NormalizeNormalPerVertex(TransformObjectToWorldNormal(IN.normalOS));
                 OUT.viewDirWS = GetWorldSpaceViewDir(posInputs.positionWS);
                 OUT.posOS = displacedOS;
                 return OUT;
@@ -80,18 +107,21 @@ Shader "Custom/MagicWorld/StylizedViscousSpell"
                 float ndl = dot(nWS, lDir);
                 float celBand = smoothstep(-0.15, 0.25, ndl);
 
-                // Ondulação viscosa na superfície
-                float flow = sin(IN.posOS.z * _NoiseScale + _Time.y * _ScrollSpeed * 2.5) * 0.5 + 0.5;
-                half3 bodyCol = lerp(_ShadowColor.rgb, _BaseColor.rgb, celBand) * lerp(0.88, 1.12, flow);
+                // Animated Voronoi fluid caustics / molten lava veins scrolling over the fluid mass
+                float2 flowUV = IN.posOS.xz * _NoiseScale + float2(IN.posOS.y * 1.8, _Time.y * _ScrollSpeed);
+                float vor = Voronoi2D(flowUV);
+                float caustic = smoothstep(0.48, 0.86, vor);
+                half3 bodyCol = lerp(_ShadowColor.rgb, _BaseColor.rgb, celBand) * lerp(0.84h, 1.16h, (half)vor);
+                bodyCol = lerp(bodyCol, _HighlightColor.rgb, (half)(caustic * 0.38));
 
-                // Brilho úmido (especular anime estilo gota de lama/água/veneno)
+                // Glossy wet anime specular highlight
                 float3 hDir = normalize(lDir + vWS);
-                float spec = smoothstep(0.84, 0.94, saturate(dot(nWS, hDir)));
-                half3 wetSpec = _HighlightColor.rgb * spec * 0.85;
+                float spec = smoothstep(0.82, 0.93, saturate(dot(nWS, hDir)));
+                half3 wetSpec = _HighlightColor.rgb * spec * 0.90h;
 
-                // Rim úmido / tóxico
-                float fresnel = pow(1.0 - saturate(dot(nWS, vWS)), 2.6);
-                half3 rim = _RimColor.rgb * fresnel * 0.55;
+                // Fluid Fresnel rim glow
+                float fresnel = pow(1.0 - saturate(dot(nWS, vWS)), 2.5);
+                half3 rim = _RimColor.rgb * fresnel * 0.65h;
 
                 return half4(bodyCol + wetSpec + rim, 1.0);
             }

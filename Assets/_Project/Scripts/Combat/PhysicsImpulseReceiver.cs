@@ -13,6 +13,7 @@ namespace MagicWorld.Combat
         [SerializeField] private float arenaHalfBounds = 122f;
 
         private CharacterController _characterController;
+        private MagicWorld.Networking.NetworkMagePlayer _networkMagePlayer;
         private Vector3 _externalVelocity;
         private Vector3 _originalScale;
         private Coroutine _scaleCoroutine;
@@ -20,6 +21,7 @@ namespace MagicWorld.Combat
         private void Awake()
         {
             _characterController = GetComponent<CharacterController>();
+            _networkMagePlayer = GetComponent<MagicWorld.Networking.NetworkMagePlayer>();
             _originalScale = transform.localScale;
             if (_characterController != null)
             {
@@ -29,6 +31,13 @@ namespace MagicWorld.Combat
 
         public void AddImpulse(Vector3 impulse)
         {
+            if (float.IsNaN(impulse.x) || float.IsNaN(impulse.y) || float.IsNaN(impulse.z) ||
+                float.IsInfinity(impulse.x) || float.IsInfinity(impulse.y) || float.IsInfinity(impulse.z))
+                return;
+
+            // Jogadores em rede já aplicam impulsos via NetworkMagePlayer.RequestApplyExternalPull (evita mover CharacterController 2x e arremessar fora do mapa!)
+            if (_networkMagePlayer != null) return;
+
             Vector3 clamped = Vector3.ClampMagnitude(impulse, 28f);
             _externalVelocity += clamped;
             _externalVelocity = Vector3.ClampMagnitude(_externalVelocity, 32f);

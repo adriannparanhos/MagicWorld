@@ -18,6 +18,47 @@ MonoBehaviour:
   impactConeMesh: {fileID: 6307410278831752214, guid: 8c4694791f358714d9a3b83de64c4efb, type: 3}
   crystalSpikeMesh: {fileID: -8891198807054416222, guid: ddd0987452582f942aeb694315c15728, type: 3}
   arcaneDomeMesh: {fileID: -6207329010243814725, guid: 61d6ff7845e8dac4a83a0593891f01f5, type: 3}
+  blenderAccretionDiskMesh: {fileID: 204777222271218162, guid: 007dff758619a8843ae2c5156dc11f5b, type: 3}
+  blenderMachConeMesh: {fileID: 754318873037543920, guid: 8df5e545625aa824b98a64c264b13019, type: 3}
+  blenderArcaneCoreMesh: {fileID: 1419308088831298163, guid: 973c9c59ccee88048ab470c08830120a, type: 3}
+  tornadoCoreMesh: {fileID: -3244199397926816239, guid: 5e7611e799dccc94e91663f9e7c15777, type: 3}
+  tornadoOuterSwirlMesh: {fileID: 7505531701213927044, guid: 62c5de4f17470964fbe40375727ca4a4, type: 3}
+  tornadoRibbonsMesh: {fileID: -8342808796976505195, guid: 28d661aee541e5c4b83e6f1b151e60e6, type: 3}
+  tornadoBaseCloudMesh: {fileID: 2732115798733409331, guid: 2349d81368395524cb602ac780155a7a, type: 3}
+  tornadoUpperCloudMesh: {fileID: 3261336409347092189, guid: 60fb6156aa7d3e34097f2d614425619e, type: 3}
+  singularityCoreMesh: {fileID: -4859221667602503398, guid: 4d849e6ab5748d042a6a77ab01d6dbcc, type: 3}
+  singularityAccretionDiskMesh: {fileID: 5435842821600404032, guid: 56e3dbf2dedbd0d4b89c0fd4f93d7bd6, type: 3}
+  singularityLensedHaloMesh: {fileID: 662135632782217481, guid: bb74ed03c32c26d42967f6927289acd7, type: 3}
+  singularityPolarJetsMesh: {fileID: 8087576525639639939, guid: a42e2ff2fc9b98947bca4756ffdf7ca2, type: 3}
+  singularityPhotonCageMesh: {fileID: -8716460511718027360, guid: 6271ef97dcd5c9846a6c53425778ae54, type: 3}
+  beamCoreMesh: {fileID: -3655064476383870243, guid: afb9722ece68c8741a87096002a8e471, type: 3}
+  beamOuterSheathMesh: {fileID: -5950826024256043083, guid: 413aa308cc08441469feb3fffd7d45c0, type: 3}
+  beamHelixRibbonsMesh: {fileID: 2734522202035306353, guid: 4a8b322b02b33614d8b850f690f73a87, type: 3}
+  beamImpactCrownMesh: {fileID: -545636785974694513, guid: 7c2716fc47c51bb479704abe967b03eb, type: 3}
+  beamAccelRingMesh: {fileID: -759088384634162816, guid: 3454a4314532fc84bbc328eaaf35a68f, type: 3}
+  cadoCelestialSwordMesh: {fileID: -1570390276035445807, guid: 4395d58c09c046840b62fb9a43987586, type: 3}
+  cadoFloatingMountainMesh: {fileID: -991189595627004769, guid: 6755251f78c45fb4cad42ceaa1001a73, type: 3}
+  cadoMagmaMeteorMesh: {fileID: 5879488494700843576, guid: aa73a478ebe45fa4187e385325e4a2ef, type: 3}
+  cadoGiantIcebergMesh: {fileID: 3363048137946967089, guid: 1ee466378084c7d48a90d644ac8ab890, type: 3}
+  cadoCrystalCathedralMesh: {fileID: -7532684829873436635, guid: c5c3aaa6b8165d24ebae98fa28e158ab, type: 3}
+  cadoCrystalCastleMesh: {fileID: 1497364826560258250, guid: 2a7e287e1e9d82343a93b510fac51f20, type: 3}
+  cadoTitanicLightningMesh: {fileID: -8615885363130466446, guid: 8950995725b699b4e90f1ab414c5f809, type: 3}
+  cadoCrescentEclipseMoonMesh: {fileID: 2112479300287036922, guid: 5638913ae4e42894f930c8465dffbe1b, type: 3}
+  doomSkyRiftMesh: {fileID: -4799813125842577553, guid: 1f022e35d1bee894a8aca62c3b963073, type: 3}
+  astrolabeOuterRingMesh: {fileID: -221340175493252375, guid: a04438acc38d0f84086cdafb9e216db2, type: 3}
+  astrolabeMidRingMesh: {fileID: 6010349266751781645, guid: fdd7e1a408c027d44a675920819a7438, type: 3}
+  astrolabeInnerRingMesh: {fileID: -2012311856890826371, guid: 35dbc6c3ac9733d46be4e9702fd58419, type: 3}
+  astrolabeCoreMesh: {fileID: -5254887034729464687, guid: 7d685ea6e6118684a8652c0248c67e03, type: 3}
+  domainSanctuaryPillarMesh: {fileID: -5158207011690422133, guid: b5ceafdf2c6ab4e4d8da86de31517c81, type: 3}
+  domainBarrierVeilMesh: {fileID: 2933372548813960678, guid: f7bb33b116450b64b8267093329e3b4a, type: 3}
+  starPlasmaCoreMesh: {fileID: -4018781499325075926, guid: c0566684a5a82ab48b6bb2b6ba840e39, type: 3}
+  starCoronalLoopsMesh: {fileID: -6112180574871120050, guid: e77526681435d174a8b719f8ce19832a, type: 3}
+  starMagneticCrownMesh: {fileID: 7269554841846713977, guid: 9b0a78630f08eae48877ca7e3b0a8e4f, type: 3}
+  dysonInnerStarMesh: {fileID: 2854401948430439786, guid: 09597cc6607305247ae8e0cfaa47e2f2, type: 3}
+  quadraCarcerCageMesh: {fileID: 1995216857762498287, guid: 3bbe11249c919ed49b8310f923750a46, type: 3}
+  quadraCarcerShardMesh: {fileID: -3050409369422641415, guid: 310df8dedb1f867489f59f89c616a4e2, type: 3}
+  quadraCatenaShackleMesh: {fileID: 7265691492187724755, guid: 43e322c81062f794abb33a463b79fd90, type: 3}
+  quadraVallumWallMesh: {fileID: 3288990128326174323, guid: e4982764ae99e8246bf55f4025671d01, type: 3}
   quickExplosionPrefab: {fileID: 5162910912013668194, guid: cf82839c411151342a7b2337bda9fb34, type: 3}
   quickImpactPrefab: {fileID: 3077343761403282166, guid: f78aaaec3b393e24ca74cd6de8194347, type: 3}
   quickImplosionPrefab: {fileID: 6441873369525384307, guid: 0f3d407feb92ebb49b98d0157de5008a, type: 3}

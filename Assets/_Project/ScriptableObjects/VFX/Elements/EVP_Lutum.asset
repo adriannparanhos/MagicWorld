@@ -29,7 +29,9 @@ MonoBehaviour:
   impactVfxPrefab: {fileID: 0}
   triasVisualPrefab: {fileID: 8521691063759411044, guid: 58e936cfbada9ac4d8018474c5775673, type: 3}
   impactArchetype: 3
-  particleTexture: {fileID: 2800000, guid: 2f29ffa071273474bb8ac61e3ad0c384, type: 3}
+  particleTexture: {fileID: 2800000, guid: 12595500d23505f44876c2e13f2e0352, type: 3}
+  particleSheetTilesX: 2
+  particleSheetTilesY: 2
   particleAdditiveBlend: 0
   hasPersistentAftermath: 1
   fastSpinSpeed: 260

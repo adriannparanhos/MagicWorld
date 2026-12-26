@@ -62,7 +62,9 @@ namespace MagicWorld.Magic.Execution
         private GravityWellField _gravityField;
         private WindCurrentField _windField;
         private PentaFluxArchetypeRuntime _fluxArchetypeRuntime;
+        private PentaSpec _pentaSpec;
         private bool _expiredNotified;
+        private bool _hasDetonated;
         private int _triggerDispatches;
         private bool _isThirdCircle;
 
@@ -128,6 +130,7 @@ namespace MagicWorld.Magic.Execution
             _executor = executor;
             _onHitPayload = onHitPayload;
             _isThirdCircle = isThirdCircle;
+            _pentaSpec = PentaTripleRegistry.ResolveForAnyPenta(_profile, _circle.element);
             _anchorPos = SnapToGround(targetPos);
             CurrentCenter = _anchorPos;
             transform.position = _anchorPos;
@@ -136,7 +139,8 @@ namespace MagicWorld.Magic.Execution
             _forwardDir = flatFwd.sqrMagnitude > 0.001f ? flatFwd.normalized : Vector3.forward;
             float scaleMult = profile != null ? Mathf.Clamp(profile.ScaleMultiplier, 1f, 2.5f) : 1f;
             float thirdMult = _isThirdCircle ? 1.45f : 1.0f;
-            _baseRadius = Mathf.Clamp((profile != null ? profile.VoxelExplosionRadius : 2.5f) * 1.45f * scaleMult * thirdMult, 3.4f, 15.0f);
+            float specRadMult = _pentaSpec != null ? _pentaSpec.RadiusMultiplier : 1.0f;
+            _baseRadius = Mathf.Clamp((profile != null ? profile.VoxelExplosionRadius : 2.5f) * 1.45f * scaleMult * thirdMult * specRadMult, 3.6f, 16.0f);
             _rng = new System.Random(randomSeed != 0 ? randomSeed : 1337);
             _isOwnerAuthority = CheckIsOwnerAuthority(owner);
 
@@ -161,12 +165,13 @@ namespace MagicWorld.Magic.Execution
             float dmgMult = (isCado ? CadoDamageMultiplier : 1.0f) * (_isThirdCircle ? 1.35f : 1.0f);
             float craterMult = (isCado ? CadoCraterMultiplier : 1.0f) * (_isThirdCircle ? 1.75f : 1.0f);
 
-            // FASE 1: Telégrafo visual gigante no chão + descida lenta do céu para Cado (1.35s padrão / 3.20s Meteoro Gigante de 3º Círculo!)
+            // FASE 1: Telégrafo visual gigante no chão + descida dramática para CADO (ou abertura rápida de portal para PULSUS chuva!)
             if (isCado)
             {
+                bool isRainMode = _circle.effectMode == SpellEffectMode.Pulsus && _circle.trajectory == SpellTrajectory.Spargo;
                 IsTelegraphing = true;
-                float dropDur = ActiveCadoDuration;
-                BuildCadoTelegraphVisual(_baseRadius);
+                float dropDur = isRainMode ? (_isThirdCircle ? 0.80f : 0.52f) : ActiveCadoDuration;
+                BuildCadoTelegraphVisual(_baseRadius, buildSkyDropColossus: !isRainMode);
                 float t = 0f;
                 while (t < dropDur)
                 {
@@ -189,12 +194,29 @@ namespace MagicWorld.Magic.Execution
                     }
                     if (_skyDropVisual != null)
                     {
-                        // Meteoro gigante de 3º círculo cai de forma lenta e dramática!
-                        float curve = _isThirdCircle ? Mathf.Lerp(p, p * p, 0.35f) : (p * p);
-                        float h = Mathf.Lerp(SkyPortalHeight, _isThirdCircle ? 11.0f : 3.2f, curve);
-                        _skyDropVisual.position = CurrentCenter + Vector3.up * h;
-                        if (_isThirdCircle)
-                            _skyDropVisual.Rotate(35f * Time.deltaTime, 55f * Time.deltaTime, 25f * Time.deltaTime, Space.Self);
+                        bool isInstantSkyLightning = _pentaSpec != null && _pentaSpec.CadoVisual == PentaCadoDropVisual.TitanicLightning;
+                        if (isInstantSkyLightning)
+                        {
+                            // Relâmpago Titânico carrega lá em cima no portal (nuvem tempestuosa + stepped leaders), depois rasga instantaneamente no impacto!
+                            _skyDropVisual.position = CurrentCenter + Vector3.up * SkyPortalHeight;
+                        }
+                        else
+                        {
+                            // Meteoro / Colosso / Espada / Castelo cai de forma dramática!
+                            float curve = _isThirdCircle ? Mathf.Lerp(p, p * p, 0.35f) : (p * p);
+                            float landingHeight = (_pentaSpec != null && (_pentaSpec.CadoVisual == PentaCadoDropVisual.CelestialSpear || PentaVisualExtensions.IsAnyCastleSpec(_pentaSpec)))
+                                ? 0.0f
+                                : (_pentaSpec != null && _pentaSpec.IsEclipse ? 14.5f : (_isThirdCircle ? 7.5f : 2.6f));
+                            float h = Mathf.Lerp(SkyPortalHeight, landingHeight, curve);
+                            _skyDropVisual.position = CurrentCenter + Vector3.up * h;
+
+                            // Apenas Meteoro e Montanha giram durante a queda; Espada, Castelo, Catedral, Iceberg e Eclipse mantêm orientação limpa!
+                            bool shouldTumble = _pentaSpec == null
+                                || _pentaSpec.CadoVisual == PentaCadoDropVisual.MagmaMeteor
+                                || _pentaSpec.CadoVisual == PentaCadoDropVisual.FloatingMountain;
+                            if (shouldTumble)
+                                _skyDropVisual.Rotate(24f * Time.deltaTime, 48f * Time.deltaTime, 16f * Time.deltaTime, Space.Self);
+                        }
                     }
                     if (_skyPortalRoot != null)
                     {
@@ -208,7 +230,39 @@ namespace MagicWorld.Magic.Execution
 
                 IsTelegraphing = false;
                 if (_telegraphRoot != null) Destroy(_telegraphRoot);
-                if (_skyDropVisual != null) Destroy(_skyDropVisual.gameObject);
+                if (_skyDropVisual != null)
+                {
+                    if (_pentaSpec != null && _pentaSpec.CadoVisual == PentaCadoDropVisual.TitanicLightning)
+                    {
+                        PentaVisualExtensions.DetonateTitanicLightningImpact(_skyDropVisual, _pentaSpec, CurrentCenter, _baseRadius, _isThirdCircle);
+                        _skyDropVisual = null;
+                    }
+                    else if (_pentaSpec != null && _pentaSpec.IsEclipse)
+                    {
+                        // Diesirae / Eclipsa em CADO permanece pairando ameaçadoramente por 4.5s antes do corte diagonal em cinzas!
+                        _skyDropVisual.SetParent(null, true);
+                        CrescentMoonDynamicAnimator moonAnim = _skyDropVisual.GetComponentInChildren<CrescentMoonDynamicAnimator>();
+                        if (moonAnim != null)
+                        {
+                            moonAnim.HoldThenSlashDissipate(_isThirdCircle ? 4.8f : 3.2f, _skyDropVisual.gameObject);
+                        }
+                        else
+                        {
+                            Destroy(_skyDropVisual.gameObject, 0.25f);
+                        }
+                        _skyDropVisual = null;
+                    }
+                    else if (PentaVisualExtensions.ShouldStayImpaledOnImpact(_pentaSpec))
+                    {
+                        PentaVisualExtensions.ImpaleColossusOnImpact(_skyDropVisual, _pentaSpec, CurrentCenter, _isThirdCircle);
+                        _skyDropVisual = null;
+                    }
+                    else
+                    {
+                        Destroy(_skyDropVisual.gameObject);
+                        _skyDropVisual = null;
+                    }
+                }
             }
 
             // FASE 2: Execução do Efeito de Área + Campos Físicos Reais (ISpellField)
@@ -251,6 +305,18 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
+            // Explosão elemental de encerramento ao finalizar a duração do Penta (Flux / Pulsus) sem duplicar Fragor/Muta!
+            if (!_hasDetonated)
+            {
+                _hasDetonated = true;
+                ElementalEndExplosionVfx.Spawn(
+                    _profile, CurrentCenter + Vector3.up * 0.45f,
+                    baseScale: _isThirdCircle ? 1.45f : 1.08f,
+                    isFragorOrMuta: _isThirdCircle,
+                    triggerImpactFrameAndShake: _isThirdCircle);
+                SpellAudioLibrary.PlayImpact(_profile, CurrentCenter);
+            }
+
             IsActivePhase = false;
             if (!_expiredNotified)
             {
@@ -265,20 +331,33 @@ namespace MagicWorld.Magic.Execution
         private void AttachElementalPhysicsField()
         {
             if (_profile == null) return;
-            bool isGravity = _profile.PullsObjects || _profile.BaseElement == MagicElement.Gravis || _profile.Fusion == ElementalFusion.Nihil;
+            bool isGravity = _profile.PullsObjects
+                || _profile.BaseElement == MagicElement.Gravis
+                || _profile.Fusion == ElementalFusion.Nihil
+                || (_pentaSpec != null && _pentaSpec.HasLensing);
             if (isGravity)
             {
                 _gravityField = gameObject.AddComponent<GravityWellField>();
-                _gravityField.ConfigureField(_profile, _owner, _baseRadius * 1.35f, 18f, Vector3.zero, affectOwner: false);
-                if (_circle.effectMode == SpellEffectMode.Flux || _profile.Fusion == ElementalFusion.Nihil)
+                bool isSingularityDomain = ActiveFluxArchetype == FluxVisualArchetype.Singularity
+                    && (_pentaSpec == null || (!_pentaSpec.IsEclipse && !_pentaSpec.IsCollapsingStar));
+                float gravRad = isSingularityDomain
+                    ? Mathf.Clamp(_baseRadius * 2.8f, 24f, 44f)
+                    : Mathf.Clamp(_baseRadius * 2.0f, 15f, 30f);
+                float gravStrength = _isThirdCircle ? 58f : 40f;
+                // Gravis puxa TUDO ao redor: magias/projéteis e todos os jogadores, INCLUINDO o próprio conjurador!
+                _gravityField.ConfigureField(_profile, _owner, gravRad, gravStrength, Vector3.zero, affectOwner: true);
+
+                // Em Flux o visual já é construído pelo PentaFluxArchetypeBuilder (evita duplicar esfera preta sobreposta!)
+                if (_circle.effectMode != SpellEffectMode.Flux && _profile.Fusion == ElementalFusion.Nihil)
                 {
                     _gravityField.SpawnSingularityVisual(Mathf.Clamp(_baseRadius * 0.24f, 0.9f, 2.2f));
                 }
             }
-            else if (_profile.BaseElement == MagicElement.Ventus || _profile.Fusion == ElementalFusion.Vortex)
+            else if (ActiveFluxArchetype == FluxVisualArchetype.Vortex || _profile.Fusion == ElementalFusion.Vortex || (!_profile.IsFusion && !_profile.IsCataclysm && _profile.BaseElement == MagicElement.Ventus))
             {
                 _windField = gameObject.AddComponent<WindCurrentField>();
-                _windField.ConfigureField(_profile, _owner, _baseRadius * 1.15f, 14f, Vector3.up, affectOwner: true);
+                // Em PENTA não arremessa o próprio conjurador para o espaço!
+                _windField.ConfigureField(_profile, _owner, _baseRadius * 1.05f, 12f, Vector3.up, affectOwner: false);
             }
         }
 
@@ -289,7 +368,20 @@ namespace MagicWorld.Magic.Execution
             float sustainDuration = _isThirdCircle ? 5.8f : 3.5f;
             float beamWidth = Mathf.Clamp(_baseRadius * 0.72f, 2.2f, 4.4f);
             BuildFluxPillarVisual(isCado, beamWidth);
+            if (_fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasSingularityAnimator)
+                sustainDuration += SingularityDynamicAnimator.SpawnDuration; // Preserva duração total após 1.5s de contorção inicial!
+            else if (_fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasBeamAnimator)
+                sustainDuration += BeamDynamicAnimator.BirthDuration; // Preserva duração total após 0.75s de feixe-guia + BOOM!
+            else if (_fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasCrescentMoonAnimator)
+                sustainDuration += CrescentMoonDynamicAnimator.SpawnDuration + (_isThirdCircle ? 4.2f : 2.5f); // Diesirae (~11.2s) e Eclipsa (~7.2s) bem mais longas!
+            PentaVisualExtensions.AttachDomainExtras(_activePillarRoot.transform, _pentaSpec, _baseRadius);
             SpellLoopAudioHandle loopAudio = SpellAudioLibrary.AttachFluxLoop(_activePillarRoot, _profile, 0.62f);
+
+            // Reação ambiental inicial + pintura química e despejo de fluido 3D real (20s)!
+            bool hasOwnSingularityLens = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasSingularityAnimator;
+            EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(
+                CurrentCenter, _baseRadius * 1.15f, _profile, _owner, _forwardDir, skipGravityLens: hasOwnSingularityLens);
+            PentaVisualExtensions.PaintPentaSurface(CurrentCenter, _baseRadius * 0.95f, _pentaSpec, _profile, GetOwnerPlayerRef(), _forwardDir, _owner);
 
             // 1) Animação de descida rápida do céu até o solo (0.18s) — ou subida rápida em Surgo
             float descendElapsed = 0f;
@@ -302,9 +394,10 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
-            // 2) Sustentação viva (3.5s) com pulso de largura, perseguição e dano contínuo
+            // 2) Sustentação viva (3.5s / 5.8s) com perseguição (Sequor), raios internos, Dispel e dano contínuo
             float elapsed = 0f;
             float tickTimer = 0f;
+            float lightningTimer = 0.25f;
             while (elapsed < sustainDuration)
             {
                 float dt = Time.deltaTime;
@@ -316,10 +409,35 @@ namespace MagicWorld.Magic.Execution
                 UpdateFluxBeamGeometry(dt, descendProgress: 1.0f, widthScale: 1.0f);
                 StepActiveDrops(dt);
 
+                // Domínios Storm já disparam sua própria tempestade densa de raios verticais finos e luminosos no StormVisualBuilder!
+                if (_pentaSpec != null && _pentaSpec.HasLightningInsideDomain && ActiveFluxArchetype != FluxVisualArchetype.Storm)
+                {
+                    lightningTimer -= dt;
+                    if (lightningTimer <= 0f)
+                    {
+                        lightningTimer = _isThirdCircle ? 0.18f : 0.28f;
+                        int boltCount = _isThirdCircle ? 3 : 2;
+                        for (int b = 0; b < boltCount; b++)
+                        {
+                            Vector3 strikePt = SnapToGround(CurrentCenter + SampleRandomDisk(_baseRadius * 0.88f));
+                            Vector3 skyTop = strikePt + new Vector3(UnityEngine.Random.Range(-2.2f, 2.2f), UnityEngine.Random.Range(28f, 40f), UnityEngine.Random.Range(-2.2f, 2.2f));
+                            PentaVisualExtensions.SpawnBranchingLightningBolt(
+                                skyTop, strikePt, _pentaSpec.PrimaryColor, _pentaSpec.SecondaryColor,
+                                width: _isThirdCircle ? 0.16f : 0.12f, duration: 0.22f, subForks: 3,
+                                spawnTopCircle: true, fallTravelDuration: UnityEngine.Random.Range(0.14f, 0.20f),
+                                impactProfile: _profile, owner: _owner, carveTerrain: true, carveRadius: 1.55f);
+                        }
+                    }
+                }
+
                 tickTimer -= dt;
                 if (tickTimer <= 0f)
                 {
                     tickTimer = 0.30f;
+                    if (_pentaSpec != null && _pentaSpec.HasDispelRing)
+                        PentaVisualExtensions.DispelEnemySpellsInRadius(CurrentCenter, _baseRadius * 0.95f, _owner, _pentaSpec.PrimaryColor);
+                    PentaVisualExtensions.PaintPentaSurface(CurrentCenter, _baseRadius * 0.72f, _pentaSpec, _profile, GetOwnerPlayerRef(), _forwardDir, _owner);
+
                     float tickDmg = (_profile != null ? _profile.BaseDamage : 24f) * 0.28f * dmgMult;
                     if (_circle.trajectory == SpellTrajectory.Spargo)
                     {
@@ -339,14 +457,35 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
-            // 3) Encerramento suave (0.25s): afina até largura 0 enquanto o portal celeste se fecha
-            if (loopAudio != null) loopAudio.FadeOutAndStop(BeamCloseDuration);
+            // 3) Encerramento cinematográfico por arquétipo: Tornado (Rope-Out), Singularidade (CRT), Beam (Fio Vibrante), Eclipse (Corte + Cinzas), Estrela Colapsante (Implosão -> Supernova!), Eruption (Shatter/Crumble), Storm (Colapso Dominó)!
+            bool isTornadoClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.Archetype == FluxVisualArchetype.Vortex;
+            bool isSingularityClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasSingularityAnimator;
+            bool isBeamClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasBeamAnimator;
+            bool isEclipseClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasCrescentMoonAnimator;
+            bool isStarClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.HasCollapsingStarAnimator;
+            bool isEruptionClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.Archetype == FluxVisualArchetype.Eruption;
+            bool isStormClose = _fluxArchetypeRuntime != null && _fluxArchetypeRuntime.Archetype == FluxVisualArchetype.Storm;
+            float closeDur = isTornadoClose
+                ? 0.90f
+                : (isSingularityClose ? SingularityDynamicAnimator.DefaultCollapseDuration
+                : (isBeamClose ? BeamDynamicAnimator.ShutdownDuration
+                : (isEclipseClose ? CrescentMoonDynamicAnimator.DefaultSlashCloseDuration
+                : (isStarClose ? CollapsingStarDynamicAnimator.DefaultSupernovaCollapseDuration
+                : (isEruptionClose ? 0.92f
+                : (isStormClose ? StormDynamicAnimator.DefaultCollapseDuration : BeamCloseDuration))))));
+            if (isTornadoClose || isSingularityClose || isBeamClose || isEclipseClose || isStarClose || isEruptionClose || isStormClose)
+            {
+                _fluxArchetypeRuntime.BeginDissipation(closeDur);
+                _hasDetonated = true; // Evita bola genérica estourando depois da dissipação cinematográfica!
+            }
+            if (loopAudio != null) loopAudio.FadeOutAndStop(closeDur);
+
             float closeElapsed = 0f;
-            while (closeElapsed < BeamCloseDuration)
+            while (closeElapsed < closeDur)
             {
                 float dt = Time.deltaTime;
                 closeElapsed += dt;
-                float closeNorm = 1f - Mathf.Clamp01(closeElapsed / BeamCloseDuration);
+                float closeNorm = 1f - Mathf.Clamp01(closeElapsed / closeDur);
                 if (_fluxArchetypeRuntime != null) _fluxArchetypeRuntime.SetCloseScale(closeNorm);
                 UpdateDynamicVisuals(dt);
                 UpdateFluxBeamGeometry(dt, descendProgress: 1.0f, widthScale: closeNorm);
@@ -360,36 +499,58 @@ namespace MagicWorld.Magic.Execution
 
         private IEnumerator RunPulsusRoutine(bool isCado, float dmgMult, float craterMult)
         {
+            // Modo Chuva Apocalíptica (Cado + Spargo + Pulsus): rajada densa e estilizada do portal celeste!
+            if (isCado && _circle.trajectory == SpellTrajectory.Spargo)
+            {
+                int waves = _isThirdCircle ? 8 : 5;
+                int dropsPerWave = _isThirdCircle ? 4 : 3;
+                float interval = _isThirdCircle ? 0.38f : 0.48f;
+                float dropDmg = (_profile != null ? _profile.BaseDamage : 24f) * (_isThirdCircle ? 0.34f : 0.30f) * dmgMult;
+                float dropRad = _baseRadius * 0.48f;
+
+                EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(CurrentCenter, _baseRadius * 1.15f, _profile, _owner, _forwardDir);
+
+                for (int w = 0; w < waves; w++)
+                {
+                    for (int s = 0; s < dropsPerWave; s++)
+                    {
+                        Vector3 p = SnapToGround(_anchorPos + SampleRandomDisk(_baseRadius * 1.25f));
+                        SpawnSubDrop(isCado: true, p, travelTime: 0.30f + s * 0.05f, dropRad, dropDmg, carveCrater: s == 0);
+                    }
+                    if (_pentaSpec != null && _pentaSpec.HasDispelRing)
+                        PentaVisualExtensions.DispelEnemySpellsInRadius(CurrentCenter, _baseRadius, _owner, _pentaSpec.PrimaryColor);
+
+                    float wait = 0f;
+                    while (wait < interval)
+                    {
+                        float dt = Time.deltaTime;
+                        wait += dt;
+                        if (_skyPortalRoot != null) _skyPortalRoot.Rotate(0f, 95f * dt, 0f, Space.Self);
+                        StepActiveDrops(dt);
+                        yield return null;
+                    }
+                }
+                yield break;
+            }
+
             int waveCount = _circle.trajectory == SpellTrajectory.Reverbero ? 3 : 4;
-            const float interval = 0.68f;
-            float totalDur = waveCount * interval;
+            const float defaultInterval = 0.68f;
+            float totalDur = waveCount * defaultInterval;
             float elapsed = 0f;
 
             for (int w = 0; w < waveCount; w++)
             {
-                float norm = (float)w / Mathf.Max(1, waveCount - 1);
                 float waveRadius = _circle.trajectory == SpellTrajectory.Reverbero
                     ? _baseRadius * (0.75f + w * 0.42f)
                     : _baseRadius * 0.92f;
                 float waveDmg = (_profile != null ? _profile.BaseDamage : 24f) * 0.48f * dmgMult;
 
-                if (_circle.trajectory == SpellTrajectory.Spargo)
-                {
-                    for (int s = 0; s < 3; s++)
-                    {
-                        Vector3 p = SnapToGround(_anchorPos + SampleRandomDisk(_baseRadius * 1.55f));
-                        SpawnSubDrop(isCado, p, 0.28f, _baseRadius * 0.55f, waveDmg * 0.55f, carveCrater: s == 0);
-                    }
-                }
-                else
-                {
-                    Vector3 wavePos = CurrentCenter;
-                    SpawnShockwaveRingVisual(wavePos, waveRadius);
-                    ApplyImpactAt(wavePos, waveRadius, waveDmg, carveCrater: true, craterRadius: 1.6f * craterMult, knockUp: isCado ? 3.5f : 5.5f);
-                }
+                Vector3 wavePos = CurrentCenter;
+                SpawnShockwaveRingVisual(wavePos, waveRadius);
+                ApplyImpactAt(wavePos, waveRadius, waveDmg, carveCrater: true, craterRadius: 1.6f * craterMult, knockUp: isCado ? 3.5f : 5.5f);
 
                 float wait = 0f;
-                while (wait < interval)
+                while (wait < defaultInterval)
                 {
                     float dt = Time.deltaTime;
                     wait += dt;
@@ -431,10 +592,17 @@ namespace MagicWorld.Magic.Execution
                 yield break;
             }
 
-            // Impacto único massivo (Meteoro gigante ou Mega Erupção)
+            // Impacto único massivo (Colosso de CADO ou Mega Erupção)
+            _hasDetonated = true;
             SpawnShockwaveRingVisual(CurrentCenter, _baseRadius * (_isThirdCircle ? 1.55f : 1.25f));
-            float impactScale = _isThirdCircle ? 2.65f : (isCado ? 1.65f : 1.35f);
-            SpellVisualAssembler.SpawnImpactExplosion(_profile, CurrentCenter + Vector3.up * 0.5f, scale: impactScale, withShockwaveDome: true);
+            float impactScale = _isThirdCircle ? 1.85f : (isCado ? 1.38f : 1.15f);
+            AnimeImpactFX.SpawnFiveLayerExplosion(_profile, CurrentCenter + Vector3.up * 0.5f, scale: impactScale, isHeavyOrFusion: true);
+            EnvironmentalReactionHub.TriggerElementEnvironmentalReaction(CurrentCenter, _baseRadius * 1.35f, _profile, _owner, _forwardDir);
+            PentaVisualExtensions.PaintPentaSurface(CurrentCenter, _baseRadius * 1.15f, _pentaSpec, _profile, GetOwnerPlayerRef(), _forwardDir, _owner);
+            if (_pentaSpec != null && _pentaSpec.HasDispelRing)
+                PentaVisualExtensions.DispelEnemySpellsInRadius(CurrentCenter, _baseRadius * 1.25f, _owner, _pentaSpec.PrimaryColor);
+            if (_isThirdCircle && _executor != null && _profile != null)
+                FusionSignatureEffects.ExecuteImpactSignatures(CurrentCenter, Vector3.down, _profile, _owner, _executor);
             ApplyImpactAt(CurrentCenter, _baseRadius * (_isThirdCircle ? 1.35f : 1.15f), heavyDmg, carveCrater: true, craterRadius: heavyCrater, knockUp: isCado ? 5.5f : 8.5f);
             yield return new WaitForSeconds(0.4f);
         }
@@ -446,9 +614,8 @@ namespace MagicWorld.Magic.Execution
             switch (_circle.trajectory)
             {
                 case SpellTrajectory.Vor:
-                    // Avança em linha reta pelo terreno acompanhando a altura via raycast
-                    Vector3 nextLinear = _anchorPos + _forwardDir * (normProgress * 16.5f);
-                    CurrentCenter = SnapToGround(nextLinear);
+                    // SURGO (Domínio no Chão) permanece ancorado no ponto escolhido pelo jogador!
+                    CurrentCenter = _anchorPos;
                     break;
 
                 case SpellTrajectory.Sequor:
@@ -511,9 +678,12 @@ namespace MagicWorld.Magic.Execution
                 ? groundTarget + new Vector3(angleOffsetX, skyHeight, angleOffsetZ)
                 : groundTarget + Vector3.down * 0.6f;
             Vector3 endPos = isCado ? groundTarget : groundTarget + Vector3.up * 4.5f;
-            float dropDuration = isCado ? Mathf.Max(0.42f, travelTime * 1.35f) : Mathf.Max(0.15f, travelTime);
+            bool isInstantLightning = isCado && _pentaSpec != null && _pentaSpec.RainStyle == PentaRainDropStyle.LightningBolts;
+            float dropDuration = isInstantLightning ? 0.14f : (isCado ? Mathf.Max(0.40f, travelTime * 1.25f) : Mathf.Max(0.15f, travelTime));
 
-            GameObject orb = SpellObjectPool.SpawnPooledPentaOrb(startPos, scale: isCado ? 0.88f : 0.65f, lifetimeSeconds: dropDuration + 0.25f, profile: _profile);
+            GameObject orb = isCado && _pentaSpec != null
+                ? PentaVisualExtensions.SpawnTypedRainDrop(_pentaSpec, startPos, endPos, dropDuration, _isThirdCircle)
+                : SpellObjectPool.SpawnPooledPentaOrb(startPos, scale: isCado ? 0.88f : 0.65f, lifetimeSeconds: dropDuration + 0.25f, profile: _profile);
             _activeDrops.Add(new SubDropMotion
             {
                 go = orb,
@@ -535,14 +705,21 @@ namespace MagicWorld.Magic.Execution
                 SubDropMotion d = _activeDrops[i];
                 d.elapsed += dt;
                 float p = Mathf.Clamp01(d.elapsed / d.duration);
-                if (d.go != null)
+                if (d.go != null && !d.go.name.StartsWith("RainLightning"))
                     d.go.transform.position = Vector3.Lerp(d.startPos, d.endPos, p);
 
                 if (p >= 1f)
                 {
                     Vector3 hitPos = _circle.location == CastLocation.Cado ? d.endPos : d.startPos + Vector3.up * 0.6f;
+                    PentaVisualExtensions.PaintPentaSurface(hitPos, d.radius * 0.85f, _pentaSpec, _profile, GetOwnerPlayerRef(), _forwardDir, _owner);
                     ApplyImpactAt(hitPos, d.radius, d.damage, d.carveCrater, craterRadius: 1.55f, knockUp: 3.5f);
-                    if (d.go != null) SpellObjectPool.Release(d.go);
+                    if (d.go != null)
+                    {
+                        if (d.go.name.StartsWith("PentaRainDrop_") || d.go.name.StartsWith("RainLightning"))
+                            Destroy(d.go);
+                        else
+                            SpellObjectPool.Release(d.go);
+                    }
                     _activeDrops.RemoveAt(i);
                 }
                 else
@@ -557,7 +734,15 @@ namespace MagicWorld.Magic.Execution
         private void ApplyImpactAt(Vector3 pos, float radius, float damage, bool carveCrater, float craterRadius, float knockUp)
         {
             SpellAudioLibrary.PlayImpact(_profile, pos);
-            ArcaneCombatUtils.SpawnBurst(pos + Vector3.up * 0.4f, radius * 0.75f, _profile != null ? _profile.PrimaryColor : Color.cyan, null);
+            // Evita spawnar esfera rosa/brilhante gigante no meio do Tornado, Buraco Negro, Pilar Beam ou Eclipse durante ticks contínuos!
+            bool suppressBurstOrb = _circle != null && _circle.effectMode == SpellEffectMode.Flux &&
+                (ActiveFluxArchetype == FluxVisualArchetype.Vortex
+                 || ActiveFluxArchetype == FluxVisualArchetype.Singularity
+                 || ActiveFluxArchetype == FluxVisualArchetype.Beam
+                 || ActiveFluxArchetype == FluxVisualArchetype.Storm
+                 || (_pentaSpec != null && (_pentaSpec.IsEclipse || _pentaSpec.IsCollapsingStar)));
+            if (!suppressBurstOrb)
+                ArcaneCombatUtils.SpawnBurst(pos + Vector3.up * 0.4f, radius * 0.75f, _profile != null ? _profile.PrimaryColor : Color.cyan, null);
 
             // Emite evento de ISpellHost e/ou dispara payload OnHitTrigger autoritativamente (ex: Chuva de Buracos Negros!)
             OnHostPulse?.Invoke(pos + Vector3.up * 0.4f, _forwardDir);
@@ -573,14 +758,18 @@ namespace MagicWorld.Magic.Execution
             if (!_isOwnerAuthority) return;
 
             if (_executor != null && _profile != null && damage > 0f)
-                _executor.ApplyAreaEffectAuthoritative(pos, radius, _profile, _owner, damage);
+            {
+                // Em magias Beam (Pilar Celestial), TODO o comprimento vertical causa dano (inclusive magos voando lá no alto!)
+                float beamHeight = (_circle != null && _circle.effectMode == SpellEffectMode.Flux && ActiveFluxArchetype == FluxVisualArchetype.Beam) ? 105f : 0f;
+                _executor.ApplyAreaEffectAuthoritative(pos, radius, _profile, _owner, damage, verticalHeight: beamHeight);
+            }
 
             if (knockUp > 0.1f)
             {
-                if (_profile != null && _profile.PullsObjects)
+                if ((_profile != null && (_profile.PullsObjects || _profile.BaseElement == MagicElement.Gravis)) || (_pentaSpec != null && _pentaSpec.HasLensing))
                 {
-                    // Inversão de Fragor para elementos gravitacionais: implosão para o centro!
-                    GravityWellField.ApplyImplosionImpulse(pos + Vector3.up * 0.8f, radius, knockUp * 1.45f, _owner);
+                    // Implosão gravitacional intensa: puxa magias ao redor e TODOS os jogadores (incluindo o próprio conjurador!)
+                    GravityWellField.ApplyImplosionImpulse(pos + Vector3.up * 0.8f, Mathf.Max(radius * 1.55f, 12f), Mathf.Max(20f, knockUp * 2.5f), _owner, affectOwner: true);
                 }
                 else
                 {
@@ -612,11 +801,8 @@ namespace MagicWorld.Magic.Execution
 
         // ==================== VISUAIS FLYWEIGHT (MATERIALPROPERTYBLOCK) ====================
 
-        private void BuildCadoTelegraphVisual(float radius)
+        private void BuildCadoTelegraphVisual(float radius, bool buildSkyDropColossus = true)
         {
-            SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
-            Material sharedMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
-
             _telegraphRoot = new GameObject("PentaCadoTelegraph");
             _telegraphRoot.transform.position = CurrentCenter + Vector3.up * 0.08f;
 
@@ -633,37 +819,12 @@ namespace MagicWorld.Magic.Execution
             // Portal celeste gigante nas nuvens (y = impactPoint.y + 95f) voltado para baixo
             EnsureSkyPortalVisual(radius * 2.4f);
 
-            // Meteoro/orbe descendo lá do portal celeste (95m de altura) com rastro (Trail)
-            if (_circle.effectMode != SpellEffectMode.Flux)
+            // Colosso 3D estilizado descendo lá do portal celeste (95m de altura)
+            if (buildSkyDropColossus && _circle.effectMode != SpellEffectMode.Flux)
             {
-                GameObject skyOrb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                skyOrb.name = "CadoSkyApproach";
-                Collider c = skyOrb.GetComponent<Collider>();
-                if (c != null) Destroy(c);
-                skyOrb.transform.position = CurrentCenter + Vector3.up * SkyPortalHeight;
-                // Tamanho do meteoro ampliado em 300% para corresponder ao círculo de previsão no chão!
-                float orbScale = _isThirdCircle
-                    ? 26.4f // Meteoro Colossal de 3º Círculo (300% de 8.8m!)
-                    : (_circle.effectMode == SpellEffectMode.Fragor ? 9.6f : 5.7f);
-                skyOrb.transform.localScale = Vector3.one * orbScale;
-                Renderer r = skyOrb.GetComponent<Renderer>();
-                if (r != null)
-                {
-                    r.sharedMaterial = SpellElementFlyweight.GetSharedUnlitMaterial();
-                    SpellElementFlyweight.ApplyColorWithPropertyBlock(r, fw.PrimaryColor, fw.HdrCoreColor);
-                }
-
-                TrailRenderer tr = skyOrb.AddComponent<TrailRenderer>();
-                tr.time = _isThirdCircle ? 1.15f : 0.55f;
-                tr.startWidth = _isThirdCircle ? 22.0f : (_circle.effectMode == SpellEffectMode.Fragor ? 7.8f : 4.2f);
-                tr.endWidth = _isThirdCircle ? 2.4f : 0.35f;
-                tr.numCapVertices = 0;
-                tr.sharedMaterial = sharedMat;
-                tr.startColor = fw.HdrCoreColor;
-                tr.endColor = new Color(fw.PrimaryColor.r, fw.PrimaryColor.g, fw.PrimaryColor.b, 0f);
-                SpellElementFlyweight.ApplyColorWithPropertyBlock(tr, fw.PrimaryColor, fw.HdrCoreColor);
-
-                _skyDropVisual = skyOrb.transform;
+                _skyDropVisual = PentaVisualExtensions.BuildCadoColossus(
+                    _pentaSpec, _profile, CurrentCenter + Vector3.up * SkyPortalHeight,
+                    _isThirdCircle, _circle.effectMode == SpellEffectMode.Fragor);
             }
         }
 
@@ -677,9 +838,20 @@ namespace MagicWorld.Magic.Execution
             portal.transform.position = CurrentCenter + Vector3.up * SkyPortalHeight;
             _skyPortalRoot = portal.transform;
 
-            // Círculo mágico celeste gigante horizontal (duplo anel + estrela/pentagrama interno)
+            // Círculo mágico celeste gigante horizontal + Torre de círculos ornamentados HDR no céu (estilo Explosion!)
             CreateFlyweightRing(_skyPortalRoot, "SkyPortalOuterRing", portalRadius, 0.65f, sharedMat, fw.PrimaryColor, fw.HdrCoreColor);
             CreateFlyweightRing(_skyPortalRoot, "SkyPortalInnerRing", portalRadius * 0.68f, 0.45f, sharedMat, fw.SecondaryColor, fw.HdrOuterColor);
+
+            Color exactCol = LuminousAoECircleBuilder.ResolveExactElementColor(_profile, _circle != null ? _circle.element : MagicElement.Ignis);
+            GameObject skyStacked = LuminousAoECircleBuilder.CreateStackedRitualSkyCircles(
+                _skyPortalRoot,
+                "SkyPortalStackedCircles",
+                baseRadius: portalRadius * 0.45f,
+                elementColor: exactCol,
+                tiers: _isThirdCircle ? 5 : 4,
+                heightStep: _isThirdCircle ? -8.5f : -6.2f, // Desce em espiral a partir do portal no céu em direção ao alvo!
+                intensity: 3.3f);
+            skyStacked.transform.localPosition = Vector3.zero;
 
             // Pentagrama rúnico interno no portal
             GameObject starGo = new GameObject("SkyPortalPentagram");
@@ -725,89 +897,56 @@ namespace MagicWorld.Magic.Execution
         Mathf.Clamp(Mathf.Lerp(fw.PrimaryColor.b, 1f, 0.80f) * 2.35f, 0f, 2.5f),
         1f);
 
-    FluxVisualArchetype archetype = _profile != null ? _profile.VisualArchetype : FluxVisualArchetype.Beam;
-    if (archetype == FluxVisualArchetype.Beam)
-    {
-        GameObject customBeamVfx = PentaVerticalBeamVfxBinder.TrySpawnUnder(_activePillarRoot.transform, totalWidth);
-        bool useProceduralBeamLines = customBeamVfx == null;
+            FluxVisualArchetype archetype = _profile != null ? _profile.VisualArchetype : FluxVisualArchetype.Beam;
+            _fluxArchetypeRuntime = PentaFluxArchetypeBuilder.Build(archetype, _activePillarRoot.transform, _profile, _baseRadius, totalWidth, _pentaSpec, isCado, _owner);
 
-        if (useProceduralBeamLines)
-        {
-            GameObject coreGo = new GameObject("CoreBeam");
-            coreGo.transform.SetParent(_activePillarRoot.transform, false);
-            _coreBeamLine = coreGo.AddComponent<LineRenderer>();
-            _coreBeamLine.useWorldSpace = true;
-            _coreBeamLine.positionCount = 2;
-            _coreBeamLine.numCapVertices = 0;
-            _coreBeamLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _coreBeamLine.sharedMaterial = sharedAdd;
-            _coreBeamLine.startColor = hdrWhiteCore;
-            _coreBeamLine.endColor = hdrWhiteCore;
-            SpellElementFlyweight.ApplyColorWithPropertyBlock(_coreBeamLine, hdrWhiteCore, hdrWhiteCore);
+            GameObject baseGo = new GameObject("GroundImpactBase");
+            baseGo.transform.SetParent(_activePillarRoot.transform, false);
+            baseGo.transform.position = CurrentCenter + Vector3.up * 0.14f;
+            _groundImpactBase = baseGo.transform;
 
-            GameObject outerGo = new GameObject("OuterBeam");
-            outerGo.transform.SetParent(_activePillarRoot.transform, false);
-            _outerBeamLine = outerGo.AddComponent<LineRenderer>();
-            _outerBeamLine.useWorldSpace = true;
-            _outerBeamLine.positionCount = 2;
-            _outerBeamLine.numCapVertices = 0;
-            _outerBeamLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _outerBeamLine.sharedMaterial = sharedAdd;
-            Color auraCol = new Color(fw.PrimaryColor.r, fw.PrimaryColor.g, fw.PrimaryColor.b, 0.58f);
-            _outerBeamLine.startColor = auraCol;
-            _outerBeamLine.endColor = auraCol;
-            SpellElementFlyweight.ApplyColorWithPropertyBlock(_outerBeamLine, auraCol, fw.HdrOuterColor);
-        }
-    }
-    else
-    {
-        _fluxArchetypeRuntime = PentaFluxArchetypeBuilder.Build(archetype, _activePillarRoot.transform, _profile, _baseRadius, totalWidth);
-    }
+            bool isCustomBuiltDomain = archetype == FluxVisualArchetype.Vortex
+                || archetype == FluxVisualArchetype.Beam
+                || archetype == FluxVisualArchetype.Storm
+                || (_pentaSpec != null && _pentaSpec.IsCollapsingStar)
+                || (archetype == FluxVisualArchetype.Singularity && (_pentaSpec == null || (!_pentaSpec.IsEclipse && !_pentaSpec.IsCollapsingStar)));
 
-    GameObject baseGo = new GameObject("GroundImpactBase");
-    baseGo.transform.SetParent(_activePillarRoot.transform, false);
-    baseGo.transform.position = CurrentCenter + Vector3.up * 0.14f;
-    _groundImpactBase = baseGo.transform;
+            if ((_pentaSpec == null || !_pentaSpec.IsEclipse) && !isCustomBuiltDomain)
+            {
+                CreateFlyweightRing(_groundImpactBase, "ImpactGroundRing", totalWidth * 1.15f, 0.22f, sharedAdd, fw.PrimaryColor, fw.HdrCoreColor);
+                Color baseGlyphCol = LuminousAoECircleBuilder.ResolveExactElementColor(_profile, _circle != null ? _circle.element : MagicElement.Ignis);
+                LuminousAoECircleBuilder.CreateGroundMagicCircle(_groundImpactBase, "ImpactGroundMagicCircle", totalWidth * 1.15f, baseGlyphCol, out _, intensity: 2.6f);
+            }
 
-    GameObject flashCore = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-    flashCore.name = "ImpactFlashCore";
-    Collider fc = flashCore.GetComponent<Collider>();
-    if (fc != null)
-    {
-        Destroy(fc);
-    }
-    flashCore.transform.SetParent(_groundImpactBase, false);
-    flashCore.transform.localScale = new Vector3(totalWidth * 0.95f, totalWidth * 0.42f, totalWidth * 0.95f);
-    Renderer fr = flashCore.GetComponent<Renderer>();
-    if (fr != null)
-    {
-        fr.sharedMaterial = sharedAdd;
-        SpellElementFlyweight.ApplyColorWithPropertyBlock(fr, hdrWhiteCore, hdrWhiteCore);
-    }
-
-    CreateFlyweightRing(_groundImpactBase, "ImpactGroundRing", totalWidth * 1.15f, 0.22f, sharedAdd, fw.PrimaryColor, fw.HdrCoreColor);
-
-    GameObject psGo = new GameObject("ImpactSparks");
-    psGo.transform.SetParent(_groundImpactBase, false);
-    ParticleSystem ps = psGo.AddComponent<ParticleSystem>();
-    var main = ps.main;
-    main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.70f);
-    main.startSpeed = new ParticleSystem.MinMaxCurve(4.5f, 9.5f);
-    main.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.34f);
-    main.startColor = fw.PrimaryColor;
-    main.simulationSpace = ParticleSystemSimulationSpace.World;
-    var emission = ps.emission;
-    emission.rateOverTime = 42f;
-    var shape = ps.shape;
-    shape.shapeType = ParticleSystemShapeType.Cone;
-    shape.radius = totalWidth * 0.65f;
-    shape.angle = 32f;
-    ParticleSystemRenderer psr = psGo.GetComponent<ParticleSystemRenderer>();
-    if (psr != null)
-    {
-        psr.sharedMaterial = sharedAdd;
-        SpellElementFlyweight.ApplyColorWithPropertyBlock(psr, fw.PrimaryColor, fw.HdrCoreColor);
-    }
+            if (!isCustomBuiltDomain && (_pentaSpec == null || !_pentaSpec.IsEclipse))
+            {
+                GameObject psGo = new GameObject("ImpactSparks");
+                psGo.SetActive(false);
+                psGo.transform.SetParent(_groundImpactBase, false);
+                ParticleSystem ps = psGo.AddComponent<ParticleSystem>();
+                var main = ps.main;
+                main.playOnAwake = false;
+                main.duration = 2.0f;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.70f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(4.5f, 9.5f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.34f);
+                main.startColor = fw.PrimaryColor;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                var emission = ps.emission;
+                emission.rateOverTime = 42f;
+                var shape = ps.shape;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.radius = totalWidth * 0.65f;
+                shape.angle = 32f;
+                ParticleSystemRenderer psr = psGo.GetComponent<ParticleSystemRenderer>();
+                if (psr != null)
+                {
+                    psr.sharedMaterial = sharedAdd;
+                    SpellElementFlyweight.ApplyColorWithPropertyBlock(psr, fw.PrimaryColor, fw.HdrCoreColor);
+                }
+                psGo.SetActive(true);
+                ps.Play(true);
+            }
 
     UpdateFluxBeamGeometry(0f, descendProgress: 0.05f, widthScale: 0.7f);
 }
@@ -985,6 +1124,14 @@ namespace MagicWorld.Magic.Execution
             }
 
             return best;
+        }
+
+        private PlayerRef GetOwnerPlayerRef()
+        {
+            if (_owner == null) return PlayerRef.None;
+            NetworkObject no = _owner.GetComponent<NetworkObject>();
+            if (no == null || !no.IsValid) return PlayerRef.None;
+            return no.StateAuthority != PlayerRef.None ? no.StateAuthority : no.InputAuthority;
         }
 
         private static bool CheckIsOwnerAuthority(CombatantIdentity owner)

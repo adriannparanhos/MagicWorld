@@ -23,7 +23,6 @@ namespace MagicWorld.Magic.UI
         Penta,
         Quadra,
         Orbis,
-        Saltus,
         Custos,
 
         // Etapa 3: Modificadores / Vetores
@@ -260,21 +259,6 @@ namespace MagicWorld.Magic.UI
                     }
                     float inner = Mathf.Max(innerTop, innerBot);
                     return Mathf.Clamp01(shield - inner * 0.65f);
-                }
-
-                case GrimoireIconId.Saltus:
-                {
-                    // Seta dupla rápida (>>) com linhas de velocidade
-                    float c1 = Mathf.Max(
-                        StrokeSegment(x, y, new Vector2(-0.10f, 0.56f), new Vector2(0.48f, 0f), 0.10f),
-                        StrokeSegment(x, y, new Vector2(-0.10f, -0.56f), new Vector2(0.48f, 0f), 0.10f));
-                    float c2 = Mathf.Max(
-                        StrokeSegment(x, y, new Vector2(0.24f, 0.56f), new Vector2(0.82f, 0f), 0.10f),
-                        StrokeSegment(x, y, new Vector2(0.24f, -0.56f), new Vector2(0.82f, 0f), 0.10f));
-                    float spd1 = StrokeSegment(x, y, new Vector2(-0.82f, 0.26f), new Vector2(-0.30f, 0.26f), 0.065f);
-                    float spd2 = StrokeSegment(x, y, new Vector2(-0.74f, 0.0f), new Vector2(-0.18f, 0.0f), 0.065f);
-                    float spd3 = StrokeSegment(x, y, new Vector2(-0.82f, -0.26f), new Vector2(-0.30f, -0.26f), 0.065f);
-                    return Mathf.Max(Mathf.Max(c1, c2), Mathf.Max(spd1, Mathf.Max(spd2, spd3)));
                 }
 
                 case GrimoireIconId.Custos:

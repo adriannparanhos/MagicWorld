@@ -2,18 +2,19 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
 {
     Properties
     {
-        _RootColor ("Cor da Raiz", Color) = (0.14, 0.36, 0.14, 1)
-        _TipColorA ("Cor da Ponta (Verde Vivo)", Color) = (0.48, 0.78, 0.20, 1)
-        _TipColorB ("Cor da Ponta (Verde Dourado)", Color) = (0.72, 0.85, 0.24, 1)
-        _FlowerColorA ("Cor da Flor A", Color) = (0.35, 0.65, 1.0, 1)
-        _FlowerColorB ("Cor da Flor B", Color) = (1.0, 0.92, 0.45, 1)
-        _PatchScale ("Escala das Manchas de Cor", Range(0.01, 0.5)) = 0.08
-        _BladeVariation ("Variacao por Lamina", Range(0.0, 0.4)) = 0.12
-        _WindSpeed ("Velocidade do Vento", Range(0.0, 6.0)) = 2.2
-        _WindStrength ("Forca do Vento", Range(0.0, 0.6)) = 0.16
-        _WindFrequency ("Frequencia da Onda de Vento", Range(0.05, 1.0)) = 0.25
-        _WindDirection ("Direcao do Vento (XZ)", Vector) = (1.0, 0.0, 0.4, 0.0)
-        _ShadowStrength ("Intensidade da Sombra", Range(0.0, 1.0)) = 0.55
+        _RootColor ("Cor da Raiz", Color) = (0.12, 0.36, 0.14, 1)
+        _TipColorA ("Cor da Ponta (Verde Esmeralda)", Color) = (0.36, 0.78, 0.20, 1)
+        _TipColorB ("Cor da Ponta (Verde Dourado)", Color) = (0.64, 0.88, 0.24, 1)
+        _FlowerColorA ("Cor da Flor A (Papoula Vermelha)", Color) = (0.96, 0.22, 0.26, 1)
+        _FlowerColorB ("Cor da Flor B (Azul Celeste)", Color) = (0.28, 0.56, 1.00, 1)
+        _FlowerColorC ("Cor da Flor C (Ouro / Rosa)", Color) = (1.00, 0.84, 0.36, 1)
+        _PatchScale ("Escala das Manchas de Cor", Range(0.01, 0.5)) = 0.065
+        _BladeVariation ("Variacao por Lamina", Range(0.0, 0.4)) = 0.14
+        _WindSpeed ("Velocidade do Vento", Range(0.0, 6.0)) = 2.4
+        _WindStrength ("Forca do Vento", Range(0.0, 0.6)) = 0.19
+        _WindFrequency ("Frequencia da Onda de Vento", Range(0.05, 1.0)) = 0.22
+        _WindDirection ("Direcao do Vento (XZ)", Vector) = (1.0, 0.0, 0.45, 0.0)
+        _ShadowStrength ("Intensidade da Sombra", Range(0.0, 1.0)) = 0.45
     }
 
     SubShader
@@ -50,6 +51,7 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                 half4 _TipColorB;
                 half4 _FlowerColorA;
                 half4 _FlowerColorB;
+                half4 _FlowerColorC;
                 float _PatchScale;
                 half _BladeVariation;
                 float _WindSpeed;
@@ -61,7 +63,7 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
 
             // Campos globais de magias em tempo real (EnvironmentalReactionHub — 100% na GPU)
             float4 _SpellFieldPos[4];    // xyz = pos, w = radius
-            float4 _SpellFieldParams[4]; // x = forceSign (+push / -pull), y = tintType (1=burn,2=freeze,3=mud,4=void), z = intensity
+            float4 _SpellFieldParams[4]; // x = forceSign (+push Ventus / -pull Gravis/Nihil), y = tintType (1=burn,2=freeze,3=mud/acid,4=umbra/void), z = intensity
 
             struct Attributes
             {
@@ -121,7 +123,7 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                 worldPos.z += windDir.y * displacement;
                 worldPos.y -= abs(displacement) * 0.25;
 
-                // Interação física com campos de magia ativos (Ventus dobra p/ fora, Gravis/Nihil curva p/ o centro!)
+                // Interacao fisica GPU: Ventus dobra violentamente para fora, Gravis/Nihil suga para o centro!
                 [unroll]
                 for (int fi = 0; fi < 4; fi++)
                 {
@@ -133,9 +135,10 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                         float dist = length(toGrass) + 0.0001;
                         float atten = saturate(1.0 - dist / fRadius) * fIntensity;
                         float2 dirXZ = toGrass / dist;
-                        float pushPull = _SpellFieldParams[fi].x * atten * 0.65 * heightWeight;
+                        float waveShock = 1.0 + 0.35 * sin(_Time.y * 12.0 - dist * 1.4);
+                        float pushPull = _SpellFieldParams[fi].x * atten * 0.92 * heightWeight * waveShock;
                         worldPos.xz += dirXZ * pushPull;
-                        worldPos.y -= abs(pushPull) * 0.35;
+                        worldPos.y -= min(0.45, abs(pushPull) * 0.42);
                     }
                 }
 
@@ -154,16 +157,20 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                 UNITY_SETUP_INSTANCE_ID(IN);
 
                 float patchNoise = ValueNoise(IN.worldPos.xz * _PatchScale);
+                float flowerVar = Hash21(floor(IN.worldPos.xz * 2.5));
                 half3 tipColor = lerp(_TipColorA.rgb, _TipColorB.rgb, patchNoise);
                 half3 grassColor = lerp(_RootColor.rgb, tipColor, saturate(IN.color.r));
 
                 half bladeTint = 1.0 + (IN.color.b - 0.5) * _BladeVariation;
                 grassColor *= bladeTint;
 
-                half3 flowerColor = lerp(_FlowerColorA.rgb, _FlowerColorB.rgb, step(0.5, patchNoise));
+                // Flores silvestres vibrantes estilo anime (papoulas vermelhas, azul celeste, dourado)
+                half3 flowerColor = flowerVar < 0.40 ? _FlowerColorA.rgb : (flowerVar < 0.78 ? _FlowerColorB.rgb : _FlowerColorC.rgb);
                 half3 albedo = lerp(grassColor, flowerColor, saturate(IN.color.g));
+                half3 emissive = half3(0.0, 0.0, 0.0);
 
-                // Reação visual elemental na grama (Queimada, Congelada, Lama/Ácido, Vazio)
+                // Reacao elemental GPU na grama:
+                // 1=Ignis/Vulcan (queima/carvao + brasas), 2=Glacies (geada azul-gelo), 3=Lutum/Miasma (lama/acido), 4=Umbra/Void (dessaturacao sombria)
                 [unroll]
                 for (int ti = 0; ti < 4; ti++)
                 {
@@ -174,10 +181,27 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                     {
                         float d = length(IN.worldPos.xz - _SpellFieldPos[ti].xz);
                         float mask = saturate(1.0 - d / r) * inten;
-                        if (tType < 1.5)      albedo = lerp(albedo, lerp(half3(0.08, 0.05, 0.04), half3(1.4, 0.35, 0.05), saturate(IN.color.r)), mask * 0.85);
-                        else if (tType < 2.5) albedo = lerp(albedo, half3(0.75, 0.93, 1.0), mask * 0.85);
-                        else if (tType < 3.5) albedo = lerp(albedo, half3(0.24, 0.20, 0.12), mask * 0.80);
-                        else                  albedo = lerp(albedo, half3(0.12, 0.06, 0.18), mask * 0.80);
+                        if (tType < 1.5)
+                        {
+                            albedo = lerp(albedo, half3(0.07, 0.05, 0.04), mask * 0.90);
+                            float emberFlicker = 0.7 + 0.3 * sin(_Time.y * 14.0 + IN.worldPos.x * 3.0);
+                            emissive += half3(1.65, 0.42, 0.06) * (saturate(IN.color.r) * mask * 0.65 * emberFlicker);
+                        }
+                        else if (tType < 2.5)
+                        {
+                            albedo = lerp(albedo, half3(0.72, 0.94, 1.0), mask * 0.88);
+                        }
+                        else if (tType < 3.5)
+                        {
+                            albedo = lerp(albedo, half3(0.24, 0.22, 0.11), mask * 0.85);
+                        }
+                        else
+                        {
+                            // Umbra / Void: dessaturacao real + tom violeta-cinza funebre
+                            half luma = dot(albedo, half3(0.299, 0.587, 0.114));
+                            half3 desat = half3(luma, luma, luma) * half3(0.42, 0.34, 0.52);
+                            albedo = lerp(albedo, desat, mask * 0.92);
+                        }
                     }
                 }
 
@@ -189,7 +213,7 @@ Shader "MagicWorld/Environment/StylizedGrassURP"
                 half3 directLight = mainLight.color * ndotl * shadowAtten;
                 half3 ambientLight = SampleSH(normalWS);
 
-                half3 finalColor = albedo * (directLight + ambientLight);
+                half3 finalColor = albedo * (directLight + ambientLight) + emissive;
                 finalColor = MixFog(finalColor, IN.fogFactor);
 
                 return half4(finalColor, 1.0);

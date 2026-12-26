@@ -298,6 +298,163 @@ namespace MagicWorld.Magic.Audio
             PlayOneShot3D(_cataclysmBoomClip, pos, volume: 0.92f, maxDistance: 120f, pitchBase: 1.0f, pitchJitter: 0.03f);
         }
 
+        // ==================== ÁUDIO PROIBIDO: D O O M (6-6-6) ====================
+        private static AudioClip _doomBellClip;
+        private static AudioClip _doomSubBassClip;
+        private static AudioClip _doomSlamClip;
+
+        /// <summary>
+        /// Badalada grave de sino de catedral (2D global — TODOS na arena ouvem!) com parciais inarmônicas de bronze e terça menor sinistra.
+        /// </summary>
+        public static void PlayDoomCathedralBell(Vector3 pos, int tollIndex = 0)
+        {
+            if (_doomBellClip == null)
+            {
+                const int sr = 22050;
+                const float dur = 3.4f;
+                int len = (int)(sr * dur);
+                float[] data = new float[len];
+                // Sino fúnebre em Lá grave (110 Hz) com hum sub-oitava (55 Hz) e terça menor sinistra (261.6 Hz)
+                const float fHum = 55.0f;
+                const float fPrime = 110.0f;
+                const float fOct = 220.0f;
+                const float fTierce = 261.63f; // Terça menor = som fúnebre clássico de catedral!
+                const float fQuint = 330.0f;
+                const float fNom = 440.0f;
+                const float fClash = 659.25f;
+
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)sr;
+                    float attack = Mathf.Clamp01(t / 0.012f);
+                    float strikeMetal = Mathf.Exp(-t * 28f) * Mathf.Sin(2f * Mathf.PI * 1380f * t) * 0.25f;
+                    float beat = 0.86f + 0.14f * Mathf.Sin(2f * Mathf.PI * 1.85f * t);
+
+                    float s =
+                        Mathf.Sin(2f * Mathf.PI * fHum * t) * 0.42f * Mathf.Exp(-t * 0.65f) +
+                        Mathf.Sin(2f * Mathf.PI * fPrime * t) * 0.40f * Mathf.Exp(-t * 0.95f) * beat +
+                        Mathf.Sin(2f * Mathf.PI * fOct * t) * 0.24f * Mathf.Exp(-t * 1.45f) +
+                        Mathf.Sin(2f * Mathf.PI * fTierce * t) * 0.22f * Mathf.Exp(-t * 1.30f) +
+                        Mathf.Sin(2f * Mathf.PI * fQuint * t) * 0.14f * Mathf.Exp(-t * 1.95f) +
+                        Mathf.Sin(2f * Mathf.PI * fNom * t) * 0.11f * Mathf.Exp(-t * 2.40f) +
+                        Mathf.Sin(2f * Mathf.PI * fClash * t) * 0.07f * Mathf.Exp(-t * 4.20f) +
+                        strikeMetal;
+
+                    // Soft saturation para peso cinematográfico
+                    data[i] = Mathf.Clamp((float)System.Math.Tanh(s * attack * 1.35f), -0.98f, 0.98f);
+                }
+                _doomBellClip = AudioClip.Create("DoomCathedralBell", len, 1, sr, false);
+                _doomBellClip.SetData(data, 0);
+            }
+
+            // Cada badalada (0, 1, 2) desce levemente o tom para aumentar o pavor psicológico
+            float pitch = tollIndex <= 0 ? 1.0f : (tollIndex == 1 ? 0.94f : 0.86f);
+            PlayOneShotGlobal2D(_doomBellClip, pos, volume: 0.96f, pitch: pitch);
+        }
+
+        /// <summary>
+        /// Sub-bass drop cinematográfico + rasgo dimensional do céu abrindo durante o ritual DOOM (2D global).
+        /// </summary>
+        public static void PlayDoomSubBassDrop(Vector3 pos)
+        {
+            if (_doomSubBassClip == null)
+            {
+                const int sr = 22050;
+                const float dur = 3.2f;
+                int len = (int)(sr * dur);
+                float[] data = new float[len];
+                float phase = 0f;
+                float prevNoise = 0f;
+                System.Random rng = new System.Random(666);
+
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)sr;
+                    float u = t / dur;
+                    float freq = Mathf.Lerp(86f, 31f, Mathf.Pow(u, 0.55f));
+                    phase += (2f * Mathf.PI * freq) / sr;
+
+                    float subEnv = Mathf.Clamp01(t / 0.18f) * (1f - Mathf.SmoothStep(0.72f, 1.0f, u));
+                    float sub = Mathf.Sin(phase) * 0.62f + Mathf.Sin(phase * 2.0f) * 0.18f;
+
+                    // Vento abissal filtrado + estalo de realidade rachando
+                    float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                    prevNoise = Mathf.Lerp(prevNoise, white, 0.08f);
+                    float riftCrack = Mathf.Sin(2f * Mathf.PI * (340f + 180f * u) * t) * Mathf.Abs(white) * 0.12f * Mathf.SmoothStep(0.15f, 0.85f, u);
+
+                    float sample = (sub + prevNoise * 0.42f * Mathf.Sin(u * Mathf.PI) + riftCrack) * subEnv;
+                    data[i] = Mathf.Clamp((float)System.Math.Tanh(sample * 1.25f), -0.98f, 0.98f);
+                }
+                _doomSubBassClip = AudioClip.Create("DoomSubBassDrop", len, 1, sr, false);
+                _doomSubBassClip.SetData(data, 0);
+            }
+
+            PlayOneShotGlobal2D(_doomSubBassClip, pos, volume: 0.90f, pitch: 1.0f);
+        }
+
+        /// <summary>
+        /// Estrondo apocalíptico de esmagamento gravitacional + pilares de chamas negras do clímax de DOOM (2D global).
+        /// </summary>
+        public static void PlayDoomJudgmentSlam(Vector3 pos)
+        {
+            if (_doomSlamClip == null)
+            {
+                const int sr = 22050;
+                const float dur = 2.65f;
+                int len = (int)(sr * dur);
+                float[] data = new float[len];
+                float phase = 0f;
+                float lpNoise = 0f;
+                System.Random rng = new System.Random(999);
+
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)sr;
+                    float u = t / dur;
+                    float impactFreq = Mathf.Lerp(145f, 24f, Mathf.Pow(Mathf.Clamp01(t / 0.55f), 0.45f));
+                    phase += (2f * Mathf.PI * impactFreq) / sr;
+
+                    float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                    lpNoise = Mathf.Lerp(lpNoise, white, 0.14f);
+
+                    float shockPunch = Mathf.Sin(phase) * Mathf.Exp(-t * 2.1f) * 0.95f;
+                    float skyShatter = white * Mathf.Exp(-t * 9.5f) * 0.72f;
+                    float flameRoar = lpNoise * Mathf.Clamp01(t / 0.08f) * Mathf.Exp(-t * 1.15f) * 0.68f;
+                    float lowRumble = Mathf.Sin(2f * Mathf.PI * 34f * t) * Mathf.Exp(-t * 0.95f) * 0.45f;
+
+                    data[i] = Mathf.Clamp((float)System.Math.Tanh((shockPunch + skyShatter + flameRoar + lowRumble) * 1.45f), -0.99f, 0.99f);
+                }
+                _doomSlamClip = AudioClip.Create("DoomJudgmentSlam", len, 1, sr, false);
+                _doomSlamClip.SetData(data, 0);
+            }
+
+            PlayOneShotGlobal2D(_doomSlamClip, pos, volume: 1.0f, pitch: 1.0f);
+        }
+
+        private static AudioSource PlayOneShotGlobal2D(AudioClip clip, Vector3 position, float volume = 0.95f, float pitch = 1.0f)
+        {
+            if (clip == null) return null;
+            GameObject go = new GameObject($"SpellSFX_Global_{clip.name}");
+            go.transform.position = position;
+
+            AudioSource src = go.AddComponent<AudioSource>();
+            src.clip = clip;
+            src.volume = Mathf.Clamp01(volume);
+            src.pitch = Mathf.Clamp(pitch, 0.5f, 1.8f);
+            src.spatialBlend = 0f; // 100% 2D — ouvido por todos os magos na arena!
+            src.dopplerLevel = 0f;
+            src.playOnAwake = false;
+            src.loop = false;
+
+            if (Application.isPlaying)
+            {
+                src.Play();
+                float life = (clip.length / Mathf.Max(0.25f, src.pitch)) + 0.15f;
+                Object.Destroy(go, life);
+            }
+            return src;
+        }
+
         public static void PlayPortaArm(Vector3 pos)
         {
             SpellAudioLibrary lib = Load();

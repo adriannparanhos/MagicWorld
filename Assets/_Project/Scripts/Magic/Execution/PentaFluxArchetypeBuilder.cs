@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using MagicWorld.Combat;
+using MagicWorld.Core;
 using MagicWorld.Magic.Core;
 using MagicWorld.Magic.Visuals;
 using UnityEngine;
@@ -68,12 +70,30 @@ namespace MagicWorld.Magic.Execution
             Transform parent,
             ResolvedElementProfile profile,
             float baseRadius,
-            float totalWidth)
+            float totalWidth,
+            PentaSpec spec = null,
+            bool isCado = false,
+            CombatantIdentity owner = null)
         {
-            if (archetype == FluxVisualArchetype.Beam)
+            // Silhuetas especiais dedicadas (Eclipse de Chamas Negras e Estrela Colapsante — nunca confundir com Buraco Negro!)
+            if (spec != null && spec.IsEclipse)
             {
-                PentaVerticalBeamVfxBinder.TrySpawnUnder(parent, totalWidth);
-                return null;
+                GameObject ecRoot = new GameObject("FluxArchetype_Eclipse");
+                ecRoot.transform.SetParent(parent, false);
+                PentaFluxArchetypeRuntime ecRuntime = ecRoot.AddComponent<PentaFluxArchetypeRuntime>();
+                ecRuntime.Configure(FluxVisualArchetype.Singularity);
+                BuildEclipseVisual(ecRoot.transform, ecRuntime, spec, baseRadius);
+                return ecRuntime;
+            }
+
+            if (spec != null && spec.IsCollapsingStar)
+            {
+                GameObject stRoot = new GameObject("FluxArchetype_CollapsingStar");
+                stRoot.transform.SetParent(parent, false);
+                PentaFluxArchetypeRuntime stRuntime = stRoot.AddComponent<PentaFluxArchetypeRuntime>();
+                stRuntime.Configure(FluxVisualArchetype.Singularity);
+                BuildCollapsingStarVisual(stRoot.transform, stRuntime, profile, spec, baseRadius, owner);
+                return stRuntime;
             }
 
             // Regra de Override por Prefab: Resources/VFX/PF_VFX_{archetype}
@@ -99,14 +119,17 @@ namespace MagicWorld.Magic.Execution
 
             switch (archetype)
             {
+                case FluxVisualArchetype.Beam:
+                    BuildBeamVisual(root.transform, runtime, profile, spec, baseRadius, totalWidth, isCado);
+                    break;
                 case FluxVisualArchetype.Vortex:
-                    BuildVortexVisual(root.transform, runtime, profile, baseRadius);
+                    BuildVortexVisual(root.transform, runtime, profile, spec, baseRadius, isCado);
                     break;
                 case FluxVisualArchetype.Storm:
-                    BuildStormVisual(root.transform, profile, baseRadius);
+                    BuildStormVisual(root.transform, runtime, profile, spec, baseRadius, owner);
                     break;
                 case FluxVisualArchetype.Singularity:
-                    BuildSingularityVisual(root.transform, runtime, profile, baseRadius);
+                    BuildSingularityVisual(root.transform, runtime, profile, spec, baseRadius);
                     break;
                 case FluxVisualArchetype.Eruption:
                     BuildEruptionVisual(root.transform, runtime, profile, baseRadius);
@@ -132,213 +155,186 @@ namespace MagicWorld.Magic.Execution
             return loaded;
         }
 
-        // ==================== 1. VORTEX (TORNADO / TEMPESTADE DE FOGO / AREIA) ====================
-        private static void BuildVortexVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, float baseRadius)
+        // ==================== 0. BEAM (PILAR CELESTIAL / JULGAMENTO 3D BLENDER + DISTORÇÃO DE CALOR!) ====================
+        private static void BuildBeamVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, PentaSpec spec, float baseRadius, float totalWidth, bool isCado)
         {
-            SpellElementFlyweight fw = SpellElementFlyweight.Get(profile);
-            Color primary = fw != null ? fw.HdrCoreColor : Color.cyan;
-            Color secondary = fw != null ? fw.HdrOuterColor : Color.white;
-
-            Mesh funnel = ProceduralSpellMeshCache.GetInvertedFunnelMesh();
-            float radialScale = Mathf.Clamp(baseRadius * 0.42f, 0.9f, 2.2f);
-
-            // Camada externa mais larga e translúcida
-            GameObject outer = CreateMeshChild(root, "VortexOuterFunnel", funnel, Vector3.zero, Quaternion.identity,
-                new Vector3(radialScale, 1.0f, radialScale), GetSharedVortexScrollMaterial());
-            ApplyVortexMpb(outer.GetComponent<Renderer>(), primary, secondary, new Vector4(0.95f, -1.8f, 0f, 0f), 4.2f, 2.2f, 0.62f);
-
-            // Camada interna mais estreita girando mais rápido
-            GameObject inner = CreateMeshChild(root, "VortexInnerFunnel", funnel, Vector3.zero, Quaternion.identity,
-                new Vector3(radialScale * 0.54f, 0.95f, radialScale * 0.54f), GetSharedVortexScrollMaterial());
-            ApplyVortexMpb(inner.GetComponent<Renderer>(), secondary, Color.white * 1.6f, new Vector4(-1.65f, -2.6f, 0f, 0f), 5.6f, 1.8f, 0.80f);
-
-            // Anel de poeira/vento girando na base no chão
-            GameObject dustRing = CreateMeshChild(root, "VortexBaseDustRing", ProceduralSpellMeshCache.GetAccretionDiskMesh(),
-                Vector3.up * 0.14f, Quaternion.identity, Vector3.one * (radialScale * 0.72f), GetSharedVortexScrollMaterial());
-            ApplyVortexMpb(dustRing.GetComponent<Renderer>(), primary * 0.85f, secondary, new Vector4(1.4f, 0.35f, 0f, 0f), 3.6f, 1.6f, 0.55f);
-
-            runtime.SetVortexSpinners(outer.transform, inner.transform, dustRing.transform);
-
-            // ParticleSystem orbital (orbitalY) + subida vertical
-            ParticleSystem ps = CreateBaseParticles(root, "VortexSpiralParticles", fw != null ? fw.PrimaryColor : Color.cyan,
-                maxParticles: 60, rate: 36f, lifetime: 1.35f, size: 0.22f, speed: 0.35f, additive: true);
-            var sh = ps.shape;
-            sh.shapeType = ParticleSystemShapeType.Cone;
-            sh.radius = Mathf.Clamp(baseRadius * 0.28f, 0.6f, 2.2f);
-            sh.angle = 20f;
-            var vel = ps.velocityOverLifetime;
-            vel.enabled = true;
-            vel.orbitalY = 6.2f;
-            vel.y = 5.5f;
+            BeamVisualBuilder.BeamParts parts = BeamVisualBuilder.BuildVerticalPillar(root, profile, spec, baseRadius, totalWidth, isCadoFromSky: isCado);
+            runtime.SetBeamParts(parts);
         }
 
-        // ==================== 2. STORM (NEVASCA / NEBLINA / NUVEM TÓXICA) ====================
-        private static void BuildStormVisual(Transform root, ResolvedElementProfile profile, float baseRadius)
+        // ==================== 1. VORTEX (TORNADO 3D BLENDER + PARTÍCULAS MULTI-ELEMENTO!) ====================
+        private static void BuildVortexVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, PentaSpec spec, float baseRadius, bool isCado)
         {
-            SpellElementFlyweight fw = SpellElementFlyweight.Get(profile);
-            Color baseCol = fw != null ? fw.PrimaryColor : Color.cyan;
-            Color hdrCol = fw != null ? fw.HdrCoreColor : Color.white;
-
-            float stormRadius = baseRadius * 1.2f;
-            const float stormHeight = 4.5f;
-
-            if (profile != null && profile.ObscuresVision)
-            {
-                // Nebula / neblina espessa: partículas grandes, macias e lentas preenchendo o volume
-                ParticleSystem fog = CreateBaseParticles(root, "StormFogVolume", new Color(baseCol.r, baseCol.g, baseCol.b, 0.52f),
-                    maxParticles: 56, rate: 24f, lifetime: 2.5f, size: 3.1f, speed: 0.35f, additive: false);
-                fog.transform.localPosition = Vector3.up * (stormHeight * 0.45f);
-                var sh = fog.shape;
-                sh.shapeType = ParticleSystemShapeType.Box;
-                sh.scale = new Vector3(stormRadius * 1.8f, stormHeight * 0.85f, stormRadius * 1.8f);
-                var noise = fog.noise;
-                noise.enabled = true;
-                noise.strength = 0.45f;
-                noise.frequency = 0.35f;
-            }
-            else if (profile != null && (profile.FreezesTarget || profile.CorrodesBlocks))
-            {
-                // Glacies / Venenum: partículas caindo rápido na diagonal com vento lateral + névoa baixa no chão
-                ParticleSystem precip = CreateBaseParticles(root, "StormDiagonalPrecipitation", hdrCol,
-                    maxParticles: 110, rate: 68f, lifetime: 0.72f, size: 0.16f, speed: 0.4f, additive: true);
-                precip.transform.localPosition = Vector3.up * stormHeight;
-                var sh = precip.shape;
-                sh.shapeType = ParticleSystemShapeType.Circle;
-                sh.radius = stormRadius;
-                sh.rotation = new Vector3(90f, 0f, 0f);
-                var vel = precip.velocityOverLifetime;
-                vel.enabled = true;
-                vel.x = 3.4f;
-                vel.y = -9.5f;
-                vel.z = 1.2f;
-                var psr = precip.GetComponent<ParticleSystemRenderer>();
-                psr.renderMode = ParticleSystemRenderMode.Stretch;
-                psr.lengthScale = 2.6f;
-
-                ParticleSystem groundMist = CreateBaseParticles(root, "StormGroundMist", new Color(baseCol.r, baseCol.g, baseCol.b, 0.38f),
-                    maxParticles: 32, rate: 14f, lifetime: 1.8f, size: 1.8f, speed: 0.25f, additive: false);
-                groundMist.transform.localPosition = Vector3.up * 0.45f;
-                var gsh = groundMist.shape;
-                gsh.shapeType = ParticleSystemShapeType.Circle;
-                gsh.radius = stormRadius * 0.95f;
-                gsh.rotation = new Vector3(-90f, 0f, 0f);
-            }
-            else
-            {
-                // Aqua / Cineris / Lutum: chuva/cinzas densas no volume + névoa baixa
-                ParticleSystem rain = CreateBaseParticles(root, "StormPrecipitationVolume", baseCol,
-                    maxParticles: 95, rate: 55f, lifetime: 0.85f, size: 0.18f, speed: 0.5f, additive: true);
-                rain.transform.localPosition = Vector3.up * stormHeight;
-                var sh = rain.shape;
-                sh.shapeType = ParticleSystemShapeType.Circle;
-                sh.radius = stormRadius;
-                sh.rotation = new Vector3(90f, 0f, 0f);
-                var vel = rain.velocityOverLifetime;
-                vel.enabled = true;
-                vel.y = -7.8f;
-
-                ParticleSystem lowMist = CreateBaseParticles(root, "StormGroundMist", new Color(baseCol.r, baseCol.g, baseCol.b, 0.35f),
-                    maxParticles: 28, rate: 12f, lifetime: 1.7f, size: 1.6f, speed: 0.2f, additive: false);
-                lowMist.transform.localPosition = Vector3.up * 0.4f;
-                var lsh = lowMist.shape;
-                lsh.shapeType = ParticleSystemShapeType.Circle;
-                lsh.radius = stormRadius * 0.9f;
-                lsh.rotation = new Vector3(-90f, 0f, 0f);
-            }
+            TornadoVisualBuilder.TornadoParts parts = TornadoVisualBuilder.BuildTornado(root, profile, spec, baseRadius, addGroundCircle: true, isCadoFromSky: isCado);
+            runtime.SetTornadoParts(parts);
         }
 
-        // ==================== 3. SINGULARITY (BURACO NEGRO + DISCO DE ACREÇÃO) ====================
-        private static void BuildSingularityVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, float baseRadius)
+        // ==================== 2. STORM (EXPANSÃO DE DOMÍNIO / SANTUÁRIO RÚNICO 3D!) ====================
+        private static void BuildStormVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, PentaSpec spec, float baseRadius, CombatantIdentity owner)
         {
-            SpellElementFlyweight fw = SpellElementFlyweight.Get(profile);
-            Color rimCol = fw != null ? fw.HdrCoreColor : new Color(0.75f, 0.18f, 1.6f, 1f);
-            Color diskPrimary = fw != null ? fw.HdrCoreColor : new Color(0.55f, 0.12f, 1.3f, 1f);
-            Color diskSecondary = new Color(1.2f, 0.65f, 1.8f, 1f);
-
-            Vector3 corePos = new Vector3(0f, 2.2f, 0f);
-            float sphereDiam = Mathf.Clamp(baseRadius * 0.42f, 1.55f, 2.9f);
-
-            // Esfera central suspensa a 2.2m usando Custom/MagicWorld/SingularityCore
-            GameObject core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            core.name = "SingularityCoreSphere";
-            Collider c = core.GetComponent<Collider>();
-            if (c != null) Object.Destroy(c);
-            core.transform.SetParent(root, false);
-            core.transform.localPosition = corePos;
-            core.transform.localScale = Vector3.one * sphereDiam;
-
-            Renderer coreR = core.GetComponent<Renderer>();
-            if (coreR != null)
-            {
-                coreR.sharedMaterial = GetSharedSingularityMaterial();
-                coreR.shadowCastingMode = ShadowCastingMode.Off;
-                coreR.receiveShadows = false;
-                SharedMpb.Clear();
-                SharedMpb.SetColor(RimColorId, rimCol);
-                SharedMpb.SetFloat(RimPowerId, 3.8f);
-                coreR.SetPropertyBlock(SharedMpb);
-            }
-
-            // Disco de acreção inclinado (18°) usando GetAccretionDiskMesh() + VortexScroll
-            float diskScale = Mathf.Clamp(baseRadius * 0.34f, 0.9f, 1.85f);
-            GameObject disk = CreateMeshChild(root, "SingularityAccretionDisk", ProceduralSpellMeshCache.GetAccretionDiskMesh(),
-                corePos, Quaternion.Euler(18f, 0f, 0f), Vector3.one * diskScale, GetSharedVortexScrollMaterial());
-            ApplyVortexMpb(disk.GetComponent<Renderer>(), diskPrimary, diskSecondary, new Vector4(2.1f, -0.45f, 0f, 0f), 4.8f, 1.8f, 0.92f);
-
-            runtime.SetSingularityParts(core.transform, disk.transform);
-
-            // ParticleSystem esférico com velocidade radial negativa (-6f) puxando de fora para o núcleo
-            ParticleSystem pullPs = CreateBaseParticles(root, "SingularityPullParticles", rimCol,
-                maxParticles: 64, rate: 42f, lifetime: 0.75f, size: 0.14f, speed: 0.05f, additive: true);
-            pullPs.transform.localPosition = corePos;
-            var sh = pullPs.shape;
-            sh.shapeType = ParticleSystemShapeType.Sphere;
-            sh.radius = baseRadius;
-            sh.radiusThickness = 0.25f;
-            var vel = pullPs.velocityOverLifetime;
-            vel.enabled = true;
-            vel.radial = -6.0f;
-            vel.orbitalY = 2.2f;
+            StormVisualBuilder.StormParts parts = StormVisualBuilder.BuildStormDomain(
+                root, profile, spec, fluxSpec: null, baseRadius: baseRadius, compactGuidedMode: false, owner: owner);
+            runtime.SetStormParts(parts);
         }
 
-        // ==================== 4. ERUPTION (VULCÃO / MAGMA / TERRA / CRISTAL) ====================
+        // ==================== 3. SINGULARITY (BURACO NEGRO GARGANTUA 3x COLOSSAL + DISCO GIGANTE + SUCÇÃO DO CENÁRIO!) ====================
+        private static void BuildSingularityVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, PentaSpec spec, float baseRadius)
+        {
+            float hoverHeight = Mathf.Clamp(baseRadius * 1.25f, 9.5f, 15.5f);
+            SingularityVisualBuilder.SingularityParts parts = SingularityVisualBuilder.BuildSingularity(
+                root, profile, spec, baseRadius, hoverHeight: hoverHeight, addGroundCircle: true, compactMode: false);
+            runtime.SetSingularityParts(parts);
+        }
+
+        // ==================== 3B. ECLIPSE LUA CRESCENTE / MINGUANTE 3D GIGANTE TEXTURIZADA (DIESIRAE / ECLIPSA / LETHAEUS) ====================
+        private static void BuildEclipseVisual(Transform root, PentaFluxArchetypeRuntime runtime, PentaSpec spec, float baseRadius)
+        {
+            // ~2.1x maior e mais alta no céu para dominar o horizonte com crateras lunares bem visíveis!
+            Vector3 eclipseCenter = new Vector3(0f, Mathf.Clamp(baseRadius * 1.48f, 11.5f, 19.5f), 0f);
+            float moonDiam = Mathf.Clamp(baseRadius * 2.15f, 12.5f, 26.5f);
+
+            CrescentMoonDynamicAnimator moonAnim = PentaVisualExtensions.BuildBleachCrescentEclipse(
+                root, spec, moonDiam, eclipseCenter, addGroundCircle: true, groundRadius: baseRadius * 1.08f);
+
+            runtime.SetCrescentMoonAnimator(moonAnim);
+        }
+
+        // ==================== 3C. ESTRELA COLAPSANTE 3D BLENDER (COLLAPSUS — HIPERGIGANTE AZUL-BRANCO/DOURADO + SUPERNOVA!) ====================
+        private static void BuildCollapsingStarVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, PentaSpec spec, float baseRadius, CombatantIdentity owner)
+        {
+            CollapsingStarVisualBuilder.StarParts parts = CollapsingStarVisualBuilder.BuildCollapsingStar(
+                root, profile, spec, null,
+                baseRadius: baseRadius,
+                hoverHeight: -1f,
+                addGroundCircle: true,
+                compactMode: false,
+                owner: owner);
+
+            runtime.SetCollapsingStarAnimator(parts.Animator);
+        }
+
+        // ==================== 4. ERUPTION (CASTELO DE CRISTAL / VULCÃO / OBSIDIANA / TERRA 3D BLENDER!) ====================
         private static void BuildEruptionVisual(Transform root, PentaFluxArchetypeRuntime runtime, ResolvedElementProfile profile, float baseRadius)
         {
             SpellElementFlyweight fw = SpellElementFlyweight.Get(profile);
             Color baseCol = fw != null ? fw.PrimaryColor : new Color(0.85f, 0.35f, 0.12f, 1f);
             Color hdrCol = fw != null ? fw.HdrCoreColor : new Color(1.8f, 0.65f, 0.15f, 1f);
 
-            bool isVulcan = profile != null && (profile.CreatesMagma || profile.Fusion == ElementalFusion.Vulcan);
-            bool isCrysta = profile != null && profile.Fusion == ElementalFusion.Crysta;
+            bool isVulcan = profile != null && (profile.CreatesMagma || profile.Fusion == ElementalFusion.Vulcan || profile.Cataclysm == TripleCataclysm.Vitrifica || profile.Cataclysm == TripleCataclysm.Cataclysmus);
+            bool isObsidian = profile != null && (profile.Fusion == ElementalFusion.Obside || profile.Cataclysm == TripleCataclysm.Erebus || profile.Cataclysm == TripleCataclysm.Obsilux);
+            bool isObsidianCastle = profile != null && (profile.Cataclysm == TripleCataclysm.Erebus || profile.Fusion == ElementalFusion.Obside);
+            bool isCrystalCastle = profile != null && (profile.Cataclysm == TripleCataclysm.Opalis || profile.Fusion == ElementalFusion.Crysta);
+            bool isCrysta = profile != null && !isObsidian && (isCrystalCastle || profile.Cataclysm == TripleCataclysm.Astralith);
+            bool isIce = profile != null && (profile.FreezesTarget || profile.Fusion == ElementalFusion.Glacies);
 
-            Color spikePrimary = isVulcan ? new Color(0.16f, 0.07f, 0.05f, 1f) : (isCrysta ? baseCol * 1.1f : baseCol * 0.72f);
-            Color spikeSecondary = isVulcan ? new Color(2.4f, 0.55f, 0.08f, 1f) : hdrCol;
-            float spikeAlpha = isCrysta ? 0.72f : 0.96f;
+            SpellVfxLibrary lib = SpellVfxLibrary.Load();
 
-            Mesh spikeMesh = ProceduralSpellMeshCache.GetCrystalSpikeMesh();
-            const int spikeCount = 7;
+            // Onda de choque inicial rasgando o chão no momento em que a Erupção / Castelo emerge!
+            Color eruptCol = LuminousAoECircleBuilder.ResolveExactElementColor(profile, MagicElement.Terra);
+            LuminousAoECircleBuilder.CreateGroundMagicCircle(root, "EruptionGroundGlyph", baseRadius * 1.08f, eruptCol, out _, intensity: 3.1f);
+            AnimeImpactFX.SpawnFlightMachRing(root.position + Vector3.up * 0.2f, Vector3.up, eruptCol * 2.2f, baseRadius * 0.9f);
+
+            // CRYSTALLUM / CRYSTA: Ergue o CASTELO DE CRISTAL REFLEXIVO SEMI-TRANSPARENTE bem no centro!
+            bool hasCenterCastle = false;
+            if (isCrystalCastle && lib != null && lib.cadoCrystalCastleMesh != null)
+            {
+                float castleScale = Mathf.Clamp(baseRadius * 0.32f, 2.0f, 4.4f);
+                GameObject castle = PentaVisualExtensions.BuildCrystalCastleObject(root, lib.cadoCrystalCastleMesh, castleScale, baseCol, Color.Lerp(baseCol, Color.white, 0.55f), Vector3.zero);
+                castle.transform.localScale = new Vector3(castleScale, 0.05f, castleScale);
+                runtime.RegisterEruptionSpike(castle.transform, Vector3.one * castleScale);
+                hasCenterCastle = true;
+            }
+            // ORCUS / OBSIDE: Ergue a CATEDRAL / CASTELO DE OBSIDIANA GÓTICA com veios violetas bem no centro!
+            else if (isObsidianCastle && lib != null && lib.cadoCrystalCastleMesh != null)
+            {
+                float castleScale = Mathf.Clamp(baseRadius * 0.32f, 2.0f, 4.4f);
+                GameObject obsCastle = PentaVisualExtensions.BuildObsidianCastleObject(root, lib.cadoCrystalCastleMesh, castleScale, baseCol, Vector3.zero);
+                obsCastle.transform.localScale = new Vector3(castleScale, 0.05f, castleScale);
+                runtime.RegisterEruptionSpike(obsCastle.transform, Vector3.one * castleScale);
+                hasCenterCastle = true;
+            }
+
+            Mesh eruptMesh;
+            bool flipTipUp = false;
+            bool isRockBoulder = false;
+
+            if (isIce && lib != null && lib.cadoGiantIcebergMesh != null)
+            {
+                eruptMesh = lib.cadoGiantIcebergMesh;
+                flipTipUp = true;
+            }
+            else if ((isCrysta || isObsidian) && lib != null && lib.cadoCrystalCathedralMesh != null)
+            {
+                eruptMesh = lib.cadoCrystalCathedralMesh;
+                flipTipUp = true;
+            }
+            else if (lib != null && lib.cadoFloatingMountainMesh != null && !isVulcan)
+            {
+                eruptMesh = lib.cadoFloatingMountainMesh;
+                isRockBoulder = true;
+            }
+            else if (lib != null && lib.cadoCrystalCathedralMesh != null)
+            {
+                eruptMesh = lib.cadoCrystalCathedralMesh;
+                flipTipUp = true;
+            }
+            else
+            {
+                eruptMesh = ProceduralSpellMeshCache.GetCrystalSpikeMesh();
+            }
+
+            Material eruptMat = (isCrysta || isIce) ? PentaVisualExtensions.CrystalMat : PentaVisualExtensions.SolidMat;
+            int spikeCount = hasCenterCastle ? 6 : 7;
 
             for (int i = 0; i < spikeCount; i++)
             {
                 float angle = (i / (float)spikeCount) * Mathf.PI * 2f + ((i % 2 == 0) ? 0.14f : -0.18f);
-                float dist = baseRadius * (i % 2 == 0 ? 0.48f : 0.78f);
-                Vector3 pos = new Vector3(Mathf.Cos(angle) * dist, 0f, Mathf.Sin(angle) * dist);
+                float dist = hasCenterCastle
+                    ? baseRadius * 0.88f
+                    : baseRadius * (i == 0 ? 0.12f : (i % 2 == 0 ? 0.48f : 0.78f));
+                float yBase = flipTipUp ? 1.6f : (isRockBoulder ? 0.85f : 0f);
+                Vector3 pos = new Vector3(Mathf.Cos(angle) * dist, yBase, Mathf.Sin(angle) * dist);
 
-                // Inclinado para fora
                 Vector3 outward = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
                 Vector3 tiltAxis = Vector3.Cross(Vector3.up, outward);
-                float tiltAngle = 15f + (i % 3) * 6f;
-                Quaternion rot = Quaternion.AngleAxis(tiltAngle, tiltAxis) * Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f);
+                float tiltAngle = (!hasCenterCastle && i == 0) ? 4f : (14f + (i % 3) * 6f);
+                Quaternion baseFlip = flipTipUp ? Quaternion.Euler(180f, 0f, 0f) : Quaternion.identity;
+                Quaternion rot = Quaternion.AngleAxis(tiltAngle, tiltAxis) * Quaternion.Euler(0f, angle * Mathf.Rad2Deg, 0f) * baseFlip;
 
-                float w = Mathf.Clamp(baseRadius * (i % 2 == 0 ? 0.42f : 0.32f), 0.9f, 2.2f);
-                float h = Mathf.Clamp(baseRadius * (i % 2 == 0 ? 1.10f : 0.78f), 2.4f, 5.8f);
-                Vector3 targetScale = new Vector3(w, h, w);
+                float sc = Mathf.Clamp(baseRadius * ((!hasCenterCastle && i == 0) ? 0.36f : (i % 2 == 0 ? 0.25f : 0.19f)), 0.85f, 2.5f);
+                Vector3 targetScale = (flipTipUp || isRockBoulder)
+                    ? new Vector3(sc, sc * ((!hasCenterCastle && i == 0) ? 1.40f : 1.05f), sc)
+                    : new Vector3(sc, sc * 2.8f, sc);
 
-                GameObject spike = CreateMeshChild(root, $"EruptionSpike_{i}", spikeMesh, pos, rot,
-                    new Vector3(w, 0.05f, w), GetSharedVortexScrollMaterial());
-                ApplyVortexMpb(spike.GetComponent<Renderer>(), spikePrimary, spikeSecondary, new Vector4(0.15f, -0.85f, 0f, 0f), 3.4f, 2.6f, spikeAlpha);
+                GameObject spike = CreateMeshChild(root, $"EruptionSculptedSpire_{i}", eruptMesh, pos, rot,
+                    new Vector3(targetScale.x, 0.05f, targetScale.z), eruptMat);
+
+                if (isRockBoulder)
+                {
+                    PentaVisualExtensions.ApplyRockMountainMpb(spike.GetComponent<Renderer>(),
+                        new Color(0.44f, 0.35f, 0.24f, 1f), new Color(0.18f, 0.14f, 0.10f, 1f),
+                        new Color(0.28f, 0.20f, 0.12f, 1f), baseCol, crackIntensity: 0.12f, noiseScale: 3.6f);
+                }
+                else if (isVulcan)
+                {
+                    PentaVisualExtensions.ApplySolidOrCrystalMpb(spike.GetComponent<Renderer>(), false,
+                        new Color(0.14f, 0.06f, 0.04f, 1f), new Color(1.0f, 0.38f, 0.06f, 1f), crackIntensity: 1.50f, noiseScale: 4.5f);
+                }
+                else if (isObsidian)
+                {
+                    PentaVisualExtensions.ApplySolidOrCrystalMpb(spike.GetComponent<Renderer>(), false,
+                        new Color(0.08f, 0.03f, 0.15f, 1f), new Color(0.76f, 0.32f, 1.0f, 1f), crackIntensity: 0.92f, noiseScale: 4.8f);
+                }
+                else
+                {
+                    PentaVisualExtensions.ApplySolidOrCrystalMpb(spike.GetComponent<Renderer>(), isCrysta || isIce,
+                        baseCol, Color.Lerp(baseCol, Color.white, 0.55f), crackIntensity: 0.35f, noiseScale: 4.5f);
+                }
                 runtime.RegisterEruptionSpike(spike.transform, targetScale);
             }
+
+            // Configura o perfil de encerramento cinematográfico da Erupção (Shatter p/ Cristal, Resfriar+Crumble p/ Vulcan, Crumble p/ Orcus/Terra!)
+            runtime.ConfigureEruptionStyle(baseRadius, baseCol, hdrCol, isCrystal: isCrysta || isIce, isVulcan: isVulcan, isDark: isObsidian);
 
             // ParticleSystem central jorrando brasas/fragmentos para cima com gravidade (1.2f)
             ParticleSystem embers = CreateBaseParticles(root, "EruptionEmbers", hdrCol,
@@ -350,13 +346,35 @@ namespace MagicWorld.Magic.Execution
             emSh.radius = baseRadius * 0.38f;
             emSh.angle = 26f;
 
-            // Fumaça densa subindo do centro
-            ParticleSystem smoke = CreateBaseParticles(root, "EruptionSmoke", new Color(0.22f, 0.18f, 0.16f, 0.55f),
-                maxParticles: 36, rate: 16f, lifetime: 2.0f, size: 1.9f, speed: 2.2f, additive: false);
+            // Fumaça densa subindo do centro (GetSharedSmokeMaterial)
+            GameObject smGo = new GameObject("EruptionSmoke");
+            smGo.SetActive(false);
+            smGo.transform.SetParent(root, false);
+            ParticleSystem smoke = smGo.AddComponent<ParticleSystem>();
+            var smMain = smoke.main;
+            smMain.playOnAwake = false;
+            smMain.loop = true;
+            smMain.duration = 2.0f;
+            smMain.startLifetime = 2.0f;
+            smMain.startSpeed = 2.4f;
+            smMain.startSize = new ParticleSystem.MinMaxCurve(1.4f, 2.6f);
+            smMain.startColor = isObsidian ? new Color(0.14f, 0.05f, 0.24f, 0.55f) : new Color(0.24f, 0.20f, 0.16f, 0.52f);
+            smMain.maxParticles = 40;
+            var smEm = smoke.emission;
+            smEm.rateOverTime = 16f;
             var smSh = smoke.shape;
             smSh.shapeType = ParticleSystemShapeType.Cone;
             smSh.radius = baseRadius * 0.45f;
             smSh.angle = 18f;
+            ParticleSystemRenderer smPsr = smGo.GetComponent<ParticleSystemRenderer>();
+            if (smPsr != null)
+            {
+                smPsr.sharedMaterial = SpellElementFlyweight.GetSharedSmokeMaterial();
+                smPsr.shadowCastingMode = ShadowCastingMode.Off;
+                smPsr.receiveShadows = false;
+            }
+            smGo.SetActive(true);
+            smoke.Play(true);
         }
 
         // ==================== HELPERS ====================
@@ -393,10 +411,13 @@ namespace MagicWorld.Magic.Execution
         private static ParticleSystem CreateBaseParticles(Transform parent, string name, Color col, int maxParticles, float rate, float lifetime, float size, float speed, bool additive)
         {
             GameObject go = new GameObject(name);
+            go.SetActive(false);
             go.transform.SetParent(parent, false);
             ParticleSystem ps = go.AddComponent<ParticleSystem>();
             var main = ps.main;
+            main.playOnAwake = false;
             main.loop = true;
+            main.duration = 2.0f;
             main.startLifetime = lifetime;
             main.startSpeed = speed;
             main.startSize = size;
@@ -412,6 +433,9 @@ namespace MagicWorld.Magic.Execution
             psr.shadowCastingMode = ShadowCastingMode.Off;
             psr.receiveShadows = false;
             SpellElementFlyweight.ApplyColorWithPropertyBlock(psr, col, col * 1.4f);
+
+            go.SetActive(true);
+            ps.Play(true);
             return ps;
         }
     }
@@ -421,12 +445,21 @@ namespace MagicWorld.Magic.Execution
     /// </summary>
     public sealed class PentaFluxArchetypeRuntime : MonoBehaviour
     {
-        private const float EruptionRiseDuration = 0.25f;
+        private const float EruptionRiseDuration = 0.42f;
+        private static readonly int CrackIntensityPropId = Shader.PropertyToID("_CrackIntensity");
 
         private FluxVisualArchetype _archetype;
         private Transform _outerFunnel;
         private Transform _innerFunnel;
         private Transform _baseDustRing;
+        private Transform _tornadoRibbons;
+        private Transform _tornadoUpperCloud;
+        private Transform _tornadoAirDistortion;
+        private TornadoDynamicAnimator _tornadoAnim;
+        private SingularityDynamicAnimator _singularityAnim;
+        private BeamDynamicAnimator _beamAnim;
+        private CrescentMoonDynamicAnimator _crescentAnim;
+        private CollapsingStarDynamicAnimator _starAnim;
         private Transform _singularityCore;
         private Transform _accretionDisk;
         private readonly List<Transform> _spikes = new List<Transform>();
@@ -434,11 +467,49 @@ namespace MagicWorld.Magic.Execution
         private float _age;
         private float _closeScale = 1f;
 
+        // Estado cinematográfico de encerramento de Eruption (Resfriamento Vulcan + Shatter/Crumble real!)
+        private bool _eruptClosing;
+        private float _eruptCloseElapsed;
+        private float _eruptCloseDur = 0.92f;
+        private bool _eruptShattered;
+        private float _eruptRadius = 6f;
+        private Color _eruptPrimary = Color.white;
+        private Color _eruptAccent = Color.white;
+        private bool _eruptIsCrystal;
+        private bool _eruptIsVulcan;
+        private bool _eruptIsDark;
+        private MaterialPropertyBlock _eruptMpb;
+
         public FluxVisualArchetype Archetype => _archetype;
+        public bool HasSingularityAnimator => _singularityAnim != null;
+        public bool HasBeamAnimator => _beamAnim != null;
+        public bool HasCrescentMoonAnimator => _crescentAnim != null;
+        public bool HasCollapsingStarAnimator => _starAnim != null;
 
         public void Configure(FluxVisualArchetype archetype)
         {
             _archetype = archetype;
+        }
+
+        public void ConfigureEruptionStyle(float radius, Color primary, Color accent, bool isCrystal, bool isVulcan, bool isDark)
+        {
+            _eruptRadius = radius;
+            _eruptPrimary = primary;
+            _eruptAccent = accent;
+            _eruptIsCrystal = isCrystal;
+            _eruptIsVulcan = isVulcan;
+            _eruptIsDark = isDark;
+            _eruptMpb = new MaterialPropertyBlock();
+        }
+
+        public void SetCrescentMoonAnimator(CrescentMoonDynamicAnimator anim)
+        {
+            _crescentAnim = anim;
+        }
+
+        public void SetCollapsingStarAnimator(CollapsingStarDynamicAnimator anim)
+        {
+            _starAnim = anim;
         }
 
         public void SetVortexSpinners(Transform outer, Transform inner, Transform dustRing)
@@ -446,6 +517,60 @@ namespace MagicWorld.Magic.Execution
             _outerFunnel = outer;
             _innerFunnel = inner;
             _baseDustRing = dustRing;
+        }
+
+        public void SetTornadoParts(TornadoVisualBuilder.TornadoParts parts)
+        {
+            if (parts == null) return;
+            _innerFunnel = parts.Core;
+            _outerFunnel = parts.OuterSwirl;
+            _tornadoRibbons = parts.Ribbons;
+            _baseDustRing = parts.BaseCloud;
+            _tornadoUpperCloud = parts.UpperCloud;
+            _tornadoAirDistortion = parts.AirDistortion;
+            _tornadoAnim = parts.DynamicAnimator;
+        }
+
+        private StormDynamicAnimator _stormAnim;
+
+        public void SetStormParts(StormVisualBuilder.StormParts parts)
+        {
+            if (parts == null) return;
+            _stormAnim = parts.DynamicAnimator;
+        }
+
+        public void BeginDissipation(float duration = 0.90f)
+        {
+            _tornadoAnim?.BeginDissipation(duration);
+            _singularityAnim?.BeginCollapse(duration);
+            _beamAnim?.BeginShutdown(duration);
+            _stormAnim?.BeginDissipation(duration);
+            _crescentAnim?.BeginSlashDissipate(duration);
+            _starAnim?.BeginDissipation(duration);
+            if (_archetype == FluxVisualArchetype.Eruption && !_eruptClosing)
+            {
+                _eruptClosing = true;
+                _eruptCloseElapsed = 0f;
+                _eruptCloseDur = Mathf.Max(0.45f, duration);
+                _eruptShattered = false;
+                ParticleSystem[] pss = GetComponentsInChildren<ParticleSystem>(true);
+                for (int i = 0; i < pss.Length; i++)
+                    pss[i]?.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            }
+        }
+
+        public void SetBeamParts(BeamVisualBuilder.BeamParts parts)
+        {
+            if (parts == null) return;
+            _beamAnim = parts.DynamicAnimator;
+        }
+
+        public void SetSingularityParts(SingularityVisualBuilder.SingularityParts parts)
+        {
+            if (parts == null) return;
+            _singularityCore = parts.Core;
+            _accretionDisk = parts.AccretionDisk;
+            _singularityAnim = parts.DynamicAnimator;
         }
 
         public void SetSingularityParts(Transform core, Transform disk)
@@ -471,32 +596,119 @@ namespace MagicWorld.Magic.Execution
 
             if (_archetype == FluxVisualArchetype.Vortex)
             {
-                if (_outerFunnel != null) _outerFunnel.Rotate(0f, 190f * dt, 0f, Space.Self);
-                if (_innerFunnel != null) _innerFunnel.Rotate(0f, -360f * dt, 0f, Space.Self);
-                if (_baseDustRing != null) _baseDustRing.Rotate(0f, 240f * dt, 0f, Space.Self);
-                float pulse = (1f + Mathf.Sin(_age * 7.5f) * 0.045f) * _closeScale;
-                transform.localScale = Vector3.one * Mathf.Max(0.001f, pulse);
+                // Rotação multi-camada com aceleração no spawn e desaceleração no Rope-Out (sem encolher artificialmente!)
+                float spinMult = _tornadoAnim != null ? _tornadoAnim.CurrentSpinMultiplier : 1f;
+                if (_innerFunnel != null) _innerFunnel.Rotate(0f, 320f * spinMult * dt, 0f, Space.Self);
+                if (_outerFunnel != null) _outerFunnel.Rotate(0f, -210f * spinMult * dt, 0f, Space.Self);
+                if (_tornadoRibbons != null) _tornadoRibbons.Rotate(0f, 430f * spinMult * dt, 0f, Space.Self);
+                if (_baseDustRing != null) _baseDustRing.Rotate(0f, 260f * spinMult * dt, 0f, Space.Self);
+                if (_tornadoUpperCloud != null) _tornadoUpperCloud.Rotate(0f, 130f * spinMult * dt, 0f, Space.Self);
+                if (_tornadoAirDistortion != null) _tornadoAirDistortion.Rotate(0f, -290f * spinMult * dt, 0f, Space.Self);
+
+                float breath = 1f + Mathf.Sin(_age * 6.0f) * 0.03f;
+                transform.localScale = Vector3.one * breath;
             }
             else if (_archetype == FluxVisualArchetype.Singularity)
             {
-                if (_accretionDisk != null) _accretionDisk.Rotate(0f, 240f * dt, 0f, Space.Self);
-                float pulse = (1f + Mathf.Sin(_age * 6.0f) * 0.06f) * _closeScale;
-                transform.localScale = Vector3.one * Mathf.Max(0.001f, pulse);
+                if (_singularityAnim == null && _crescentAnim == null && _starAnim == null)
+                {
+                    if (_accretionDisk != null) _accretionDisk.Rotate(0f, 240f * dt, 0f, Space.Self);
+                    float pulse = (1f + Mathf.Sin(_age * 6.0f) * 0.06f) * _closeScale;
+                    transform.localScale = Vector3.one * Mathf.Max(0.001f, pulse);
+                }
+            }
+            else if (_archetype == FluxVisualArchetype.Beam)
+            {
+                // BeamDynamicAnimator controla nascimento (0.75s guia + BOOM), sustentação e fio vibrante (0.75s)!
+                if (_beamAnim == null)
+                    transform.localScale = Vector3.one * Mathf.Max(0.001f, _closeScale);
+            }
+            else if (_archetype == FluxVisualArchetype.Storm)
+            {
+                // StormDynamicAnimator controla condensação em espiral, relâmpagos internos e dissolução em bruma!
+                if (_stormAnim == null)
+                    transform.localScale = Vector3.one * Mathf.Max(0.001f, _closeScale);
             }
             else if (_archetype == FluxVisualArchetype.Eruption)
             {
-                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_age / EruptionRiseDuration)) * _closeScale;
-                for (int i = 0; i < _spikes.Count; i++)
+                if (!_eruptClosing)
                 {
-                    if (_spikes[i] == null) continue;
-                    Vector3 target = _spikeTargets[i];
-                    _spikes[i].localScale = new Vector3(target.x, target.y * Mathf.Max(0.01f, rise), target.z);
+                    // Invocação explosiva com overshoot (brota do chão rachando a terra!)
+                    float rp = Mathf.Clamp01(_age / EruptionRiseDuration);
+                    float overshoot = rp < 0.72f
+                        ? Mathf.SmoothStep(0f, 1.09f, rp / 0.72f)
+                        : Mathf.Lerp(1.09f, 1.0f, (rp - 0.72f) / 0.28f);
+                    for (int i = 0; i < _spikes.Count; i++)
+                    {
+                        if (_spikes[i] == null) continue;
+                        Vector3 target = _spikeTargets[i];
+                        _spikes[i].localScale = new Vector3(target.x, target.y * Mathf.Max(0.01f, overshoot), target.z);
+                    }
+                }
+                else
+                {
+                    // Encerramento dramático (ZERO encolher!): Vulcan esfria lava->basalto escuro -> tudo estilhaça/desmorona em blocos 3D!
+                    _eruptCloseElapsed += dt;
+                    float cp = Mathf.Clamp01(_eruptCloseElapsed / _eruptCloseDur);
+                    float shatterAt = _eruptIsVulcan ? 0.58f : 0.30f;
+
+                    if (cp < shatterAt)
+                    {
+                        float coolNorm = Mathf.Clamp01(cp / shatterAt);
+                        float shiver = coolNorm * 0.18f;
+                        for (int i = 0; i < _spikes.Count; i++)
+                        {
+                            Transform s = _spikes[i];
+                            if (s == null) continue;
+                            s.localPosition += new Vector3(Mathf.Sin(_eruptCloseElapsed * 120f + i) * shiver * dt * 8f, 0f, Mathf.Cos(_eruptCloseElapsed * 110f + i) * shiver * dt * 8f);
+                            if (_eruptIsVulcan && _eruptMpb != null)
+                            {
+                                Renderer r = s.GetComponent<Renderer>();
+                                if (r != null)
+                                {
+                                    r.GetPropertyBlock(_eruptMpb);
+                                    _eruptMpb.SetFloat(CrackIntensityPropId, Mathf.Lerp(1.50f, 0.0f, coolNorm));
+                                    r.SetPropertyBlock(_eruptMpb);
+                                }
+                            }
+                        }
+                    }
+                    else if (!_eruptShattered)
+                    {
+                        _eruptShattered = true;
+                        for (int i = 0; i < _spikes.Count; i++)
+                            if (_spikes[i] != null) _spikes[i].gameObject.SetActive(false);
+
+                        PentaVisualExtensions.SpawnShatterOrCrumbleDebris(
+                            transform.position + Vector3.up * 2.5f,
+                            _eruptIsCrystal ? _eruptPrimary : (_eruptIsDark ? new Color(0.09f, 0.03f, 0.16f, 1f) : (_eruptIsVulcan ? new Color(0.15f, 0.11f, 0.10f, 1f) : new Color(0.42f, 0.34f, 0.25f, 1f))),
+                            _eruptAccent,
+                            isCrystal: _eruptIsCrystal,
+                            isDark: _eruptIsDark,
+                            chunkCount: 28,
+                            radius: Mathf.Clamp(_eruptRadius * 0.72f, 2.5f, 7.5f),
+                            speed: 14.5f,
+                            chunkScale: 1.15f);
+                    }
                 }
             }
             else
             {
                 transform.localScale = Vector3.one * Mathf.Max(0.001f, _closeScale);
             }
+        }
+    }
+
+    /// <summary>Mantém a corona fina do Eclipse sempre voltada para a câmera principal (silhueta autêntica de eclipse solar).</summary>
+    public sealed class EclipseBillboardCorona : MonoBehaviour
+    {
+        private void LateUpdate()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Vector3 toCam = cam.transform.position - transform.position;
+            if (toCam.sqrMagnitude > 0.001f)
+                transform.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
         }
     }
 }

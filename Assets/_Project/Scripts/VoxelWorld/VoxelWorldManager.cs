@@ -127,16 +127,24 @@ namespace MagicWorld.VoxelWorld
             ClearExistingChunks();
             IsWorldReady = false;
 
-            Shader stylizedTerrainSh = Shader.Find("Custom/Environment/StylizedVoxelTerrain");
-            Shader triplanarSh = stylizedTerrainSh ?? Shader.Find("MagicWorld/StylizedTerrainTriplanar");
-            if (voxelMaterial == null)
+            Material pbrTerrainMat = Resources.Load<Material>("Environment/MAT_StylizedVoxelTerrain_PBR");
+            if (pbrTerrainMat != null)
             {
-                Shader sh = triplanarSh ?? Shader.Find("MagicWorld/VoxelAnimeToon") ?? Shader.Find("Universal Render Pipeline/Lit");
-                voxelMaterial = new Material(sh);
+                voxelMaterial = pbrTerrainMat;
             }
-            else if (triplanarSh != null && voxelMaterial.shader != triplanarSh)
+            else
             {
-                voxelMaterial = new Material(triplanarSh);
+                Shader stylizedTerrainSh = Shader.Find("Custom/Environment/StylizedVoxelTerrain");
+                Shader triplanarSh = stylizedTerrainSh ?? Shader.Find("MagicWorld/StylizedTerrainTriplanar");
+                if (voxelMaterial == null)
+                {
+                    Shader sh = triplanarSh ?? Shader.Find("MagicWorld/VoxelAnimeToon") ?? Shader.Find("Universal Render Pipeline/Lit");
+                    voxelMaterial = new Material(sh);
+                }
+                else if (triplanarSh != null && voxelMaterial.shader != triplanarSh)
+                {
+                    voxelMaterial = new Material(triplanarSh);
+                }
             }
 
             if (waterMaterial == null)
@@ -489,7 +497,33 @@ namespace MagicWorld.VoxelWorld
         {
             int wx = Mathf.FloorToInt(worldX / blockSize);
             int wz = Mathf.FloorToInt(worldZ / blockSize);
+            return GetColumnIsoHeight(wx, wz);
+        }
 
+        /// <summary>
+        /// Altura exata interpolada bilinearmente sobre os 4 cantos de densidade Marching Cubes (suave em encostas e crateras).
+        /// </summary>
+        public float GetSurfaceHeightBilinear(float worldX, float worldZ)
+        {
+            float fx = worldX / blockSize;
+            float fz = worldZ / blockSize;
+            int x0 = Mathf.FloorToInt(fx);
+            int z0 = Mathf.FloorToInt(fz);
+            float tx = fx - x0;
+            float tz = fz - z0;
+
+            float h00 = GetColumnIsoHeight(x0, z0);
+            float h10 = GetColumnIsoHeight(x0 + 1, z0);
+            float h01 = GetColumnIsoHeight(x0, z0 + 1);
+            float h11 = GetColumnIsoHeight(x0 + 1, z0 + 1);
+
+            float hx0 = Mathf.Lerp(h00, h10, tx);
+            float hx1 = Mathf.Lerp(h01, h11, tx);
+            return Mathf.Lerp(hx0, hx1, tz);
+        }
+
+        private float GetColumnIsoHeight(int wx, int wz)
+        {
             // Interpolação exata da iso-superfície (IsoLevel = 0.5) do campo de densidade Marching Cubes
             for (int wy = VoxelChunk.SizeY - 2; wy >= 0; wy--)
             {
@@ -502,7 +536,73 @@ namespace MagicWorld.VoxelWorld
                     return (wy + frac) * blockSize;
                 }
             }
-            return 2f * blockSize;
+            return 1.5f * blockSize;
+        }
+
+        /// <summary>
+        /// Corrosão agressiva em lote (Ácido / Lava escorrendo): subtrai densidade do terreno Marching Cubes
+        /// sem disparar rebuild a cada célula — chame FlushCorrosionRebuilds() uma vez ao final do tick do fluido!
+        /// </summary>
+        public int CorrodeDensityBatch(Vector3 surfacePos, float radius, float strength)
+        {
+            if (radius <= 0.1f || strength <= 0.001f) return 0;
+            float clampedR = Mathf.Clamp(radius, 0.5f, 3.5f);
+
+            int minX = Mathf.FloorToInt((surfacePos.x - clampedR) / blockSize);
+            int maxX = Mathf.CeilToInt((surfacePos.x + clampedR) / blockSize);
+            int minY = Mathf.Max(bedrockDestructible ? 0 : 2, Mathf.FloorToInt((surfacePos.y - clampedR * 1.35f) / blockSize));
+            int maxY = Mathf.Min(VoxelChunk.SizeY - 2, Mathf.CeilToInt((surfacePos.y + 0.65f) / blockSize));
+            int minZ = Mathf.FloorToInt((surfacePos.z - clampedR) / blockSize);
+            int maxZ = Mathf.CeilToInt((surfacePos.z + clampedR) / blockSize);
+
+            int carved = 0;
+            for (int wx = minX; wx <= maxX; wx++)
+            {
+                for (int wy = minY; wy <= maxY; wy++)
+                {
+                    for (int wz = minZ; wz <= maxZ; wz++)
+                    {
+                        BlockType existing = GetBlockWorld(wx, wy, wz);
+                        if (existing == BlockType.Bedrock && !bedrockDestructible) continue;
+                        if (existing == BlockType.Water) continue;
+
+                        Vector3 samplePos = new Vector3(wx * blockSize, wy * blockSize, wz * blockSize);
+                        // Peso maior para baixo (corrosão perfurando o chão sob o líquido!)
+                        float dx = samplePos.x - surfacePos.x;
+                        float dz = samplePos.z - surfacePos.z;
+                        float dy = (samplePos.y - surfacePos.y) * 0.72f;
+                        float dist = Mathf.Sqrt(dx * dx + dy * dy + dz * dz);
+                        if (dist >= clampedR) continue;
+
+                        float curDensity = GetDensityWorld(wx, wy, wz);
+                        if (curDensity <= 0.001f) continue;
+
+                        float falloff = Mathf.Clamp01(1f - dist / clampedR);
+                        float newDensity = Mathf.Clamp01(curDensity - falloff * strength);
+                        if (Mathf.Abs(newDensity - curDensity) < 0.002f) continue;
+
+                        SetDensityAndMarkDirty(wx, wy, wz, newDensity);
+                        carved++;
+
+                        if (curDensity >= MarchingCubesMesher.IsoLevel && newDensity < MarchingCubesMesher.IsoLevel)
+                        {
+                            SetBlockOnlyAndMarkDirty(wx, wy, wz, BlockType.Air);
+                        }
+                    }
+                }
+            }
+            return carved;
+        }
+
+        /// <summary>
+        /// Reconstrói em lote todos os chunks marcados pela corrosão de fluidos (chamado 1x por tick -> 60+ FPS!).
+        /// </summary>
+        public void FlushCorrosionRebuilds()
+        {
+            if (_dirtyChunks.Count > 0)
+            {
+                RebuildDirtyChunks();
+            }
         }
 
         public float GetDensityWorld(int wx, int wy, int wz)

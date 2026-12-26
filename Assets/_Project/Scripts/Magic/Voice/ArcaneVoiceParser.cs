@@ -51,22 +51,15 @@ namespace MagicWorld.Magic.Voice
 
         private static readonly Dictionary<string, InvocationShape> ShapeAliases = new Dictionary<string, InvocationShape>
         {
-            { "orbis", InvocationShape.Orbis }, { "orbe", InvocationShape.Orbis }, { "orbes", InvocationShape.Orbis }, { "circulo", InvocationShape.Orbis }, { "aura", InvocationShape.Orbis }, { "escudo", InvocationShape.Orbis },
             { "trias", InvocationShape.Trias }, { "triangulo", InvocationShape.Trias }, { "triade", InvocationShape.Trias },
             { "penta", InvocationShape.Penta }, { "pentagrama", InvocationShape.Penta },
-            { "quadra", InvocationShape.Quadra }, { "quadrado", InvocationShape.Quadra }, { "muro", InvocationShape.Quadra }, { "muralha", InvocationShape.Quadra }, { "cerco", InvocationShape.Quadra }, { "prisao", InvocationShape.Quadra }, { "jaula", InvocationShape.Quadra },
-            { "saltus", InvocationShape.Saltus }, { "salto", InvocationShape.Saltus }, { "dash", InvocationShape.Saltus }, { "teleporte", InvocationShape.Saltus },
+            { "quadra", InvocationShape.Quadra }, { "quadrado", InvocationShape.Quadra }, { "muro", InvocationShape.Quadra }, { "muralha", InvocationShape.Quadra }, { "escudo", InvocationShape.Quadra }, { "barreira", InvocationShape.Quadra }, { "vallum", InvocationShape.Quadra }, { "cerco", InvocationShape.Quadra }, { "prisao", InvocationShape.Quadra }, { "jaula", InvocationShape.Quadra }, { "carcer", InvocationShape.Quadra }, { "catena", InvocationShape.Quadra }, { "corrente", InvocationShape.Quadra }, { "correntes", InvocationShape.Quadra },
             { "custos", InvocationShape.Custos }, { "sentinela", InvocationShape.Custos }, { "totem", InvocationShape.Custos }, { "invocar", InvocationShape.Custos }
         };
 
         private static readonly HashSet<string> TriggerChainAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "trigger", "gatilho", "encadear"
-        };
-
-        private static readonly HashSet<string> HostChainAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "host", "hospedeiro", "portador", "acoplar"
         };
 
         private static readonly HashSet<string> ParryAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -91,12 +84,10 @@ namespace MagicWorld.Magic.Voice
 
         private static readonly Dictionary<string, CastLocation> LocationAliases = new Dictionary<string, CastLocation>
         {
-            { "locus", CastLocation.Locus }, { "locos", CastLocation.Locus }, { "local", CastLocation.Locus }, { "cajado", CastLocation.Locus }, { "mira", CastLocation.Locus }, { "alvo", CastLocation.Locus },
-            { "surgo", CastLocation.Surgo }, { "surgir", CastLocation.Surgo }, { "subir", CastLocation.Surgo }, { "chao", CastLocation.Surgo }, { "barreira", CastLocation.Surgo },
+            { "locus", CastLocation.Locus }, { "locos", CastLocation.Locus }, { "local", CastLocation.Locus }, { "cajado", CastLocation.Locus }, { "mira", CastLocation.Locus }, { "alvo", CastLocation.Locus }, { "carcer", CastLocation.Locus },
+            { "surgo", CastLocation.Surgo }, { "surgir", CastLocation.Surgo }, { "subir", CastLocation.Surgo }, { "chao", CastLocation.Surgo }, { "barreira", CastLocation.Surgo }, { "vallum", CastLocation.Surgo }, { "muralha", CastLocation.Surgo }, { "escudo", CastLocation.Surgo },
             { "cado", CastLocation.Cado }, { "cair", CastLocation.Cado }, { "ceu", CastLocation.Cado },
-            { "circum", CastLocation.Circum }, { "pinca", CastLocation.Circum }, { "lateral", CastLocation.Circum },
-            { "pons", CastLocation.Pons }, { "ponte", CastLocation.Pons }, { "rampa", CastLocation.Pons }, { "escada", CastLocation.Pons },
-            { "columna", CastLocation.Columna }, { "coluna", CastLocation.Columna }, { "pilar", CastLocation.Columna }, { "elevador", CastLocation.Columna }
+            { "circum", CastLocation.Circum }, { "pinca", CastLocation.Circum }, { "lateral", CastLocation.Circum }, { "catena", CastLocation.Circum }, { "corrente", CastLocation.Circum }, { "correntes", CastLocation.Circum }
         };
 
         private static readonly Dictionary<string, SpellEffectMode> EffectAliases = new Dictionary<string, SpellEffectMode>
@@ -334,23 +325,6 @@ namespace MagicWorld.Magic.Voice
                     continue;
                 }
 
-                // 0b. Hospedeiro (Host / Hospedeiro) -> conecta o círculo atual ao próximo via link01 ou link12!
-                if (HostChainAliases.Contains(tok))
-                {
-                    recognizedAny = true;
-                    if (bp.circles.Count == 0) bp.circles.Add(active);
-                    int linkIdx = UnityEngine.Mathf.Clamp(bp.circles.Count - 1, 0, 1);
-                    bp.SetLinkMode(linkIdx, CircleCombineMode.Host);
-                    if (bp.circles.Count < SpellBlueprint.MaxCircles)
-                    {
-                        active = new MagicCircleData { element = MagicElement.None };
-                        activeHasElement = false;
-                        activeHasShape = false;
-                        bp.circles.Add(active);
-                    }
-                    continue;
-                }
-
                 // 7. Gatilho Externo (Clavis / Porta)
                 if (TriggerAliases.TryGetValue(tok, out OuterRingTrigger trig))
                 {
@@ -384,7 +358,6 @@ namespace MagicWorld.Magic.Voice
             foreach (string k in EffectAliases.Keys) set.Add(k);
             foreach (string k in TriggerAliases.Keys) set.Add(k);
             foreach (string k in TriggerChainAliases) set.Add(k);
-            foreach (string k in HostChainAliases) set.Add(k);
             foreach (string k in ParryAliases) set.Add(k);
             return new List<string>(set);
         }

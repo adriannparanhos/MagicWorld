@@ -18,7 +18,7 @@ namespace MagicWorld.VoxelWorld
 
         [Header("Directional Light")]
         [SerializeField] private Color sunLightColor = new Color(1.0f, 0.957f, 0.863f, 1f); // #FFF4DC
-        [SerializeField] private float sunLightIntensity = 1.35f;
+        [SerializeField] private float sunLightIntensity = 1.42f;
 
         [Header("Trilight Ambient (Cool Blue Shadows)")]
         [SerializeField] private Color ambientSkyColor = new Color(0.557f, 0.773f, 1.0f, 1f);     // #8EC5FF
@@ -27,8 +27,8 @@ namespace MagicWorld.VoxelWorld
 
         [Header("Atmospheric Fog")]
         [SerializeField] private Color fogColor = new Color(0.725f, 0.863f, 0.980f, 1f); // #B9DCFA
-        [SerializeField] private float fogStartDistance = 48f;
-        [SerializeField] private float fogEndDistance = 240f;
+        [SerializeField] private float fogStartDistance = 58f;
+        [SerializeField] private float fogEndDistance = 280f;
 
         public Material ActiveSkyboxMaterial { get; private set; }
         public Volume ActiveGlobalVolume { get; private set; }

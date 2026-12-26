@@ -332,7 +332,7 @@ namespace MagicWorld.Menu
             tmp.color = Color.white;
             tmp.text = label;
             tmp.textWrappingMode = TextWrappingModes.Normal;
-            tmp.overflowMode = TextOverflowModes.Ellipsis;
+            tmp.overflowMode = TextOverflowModes.Truncate;
             tmp.raycastTarget = false;
             Material mat = GetCrispTmpMaterial(tmp.font);
             if (mat != null) tmp.fontSharedMaterial = mat;

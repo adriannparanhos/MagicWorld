@@ -36,8 +36,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 46}
-  m_SizeDelta: {x: 320, y: 32}
+  m_AnchoredPosition: {x: 0, y: 44}
+  m_SizeDelta: {x: 316, y: 28}
   m_Pivot: {x: 0, y: 0}
 --- !u!222 &6055916269264481715
 CanvasRenderer:
@@ -60,7 +60,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.08, g: 0.08, b: 0.1, a: 0.82}
+  m_Color: {r: 0.04, g: 0.05, b: 0.09, a: 0.84}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -291,8 +291,6 @@ MonoBehaviour:
   micStatusText: {fileID: 3218064036534334652}
   spellToastText: {fileID: 6551120029252139511}
   toastDurationSeconds: 3.2
-  textInputPanel: {fileID: 4849082542179468740}
-  phraseInputField: {fileID: 2735070401984565040}
 --- !u!114 &5071609817057372399
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -366,6 +364,7 @@ GameObject:
   - component: {fileID: 6633403211764984421}
   - component: {fileID: 920821578034701891}
   - component: {fileID: 2074853026046277355}
+  - component: {fileID: 73706312251540467}
   m_Layer: 0
   m_Name: SpellsPanel
   m_TagString: Untagged
@@ -391,8 +390,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0}
   m_AnchorMax: {x: 1, y: 0}
-  m_AnchoredPosition: {x: -32, y: 32}
-  m_SizeDelta: {x: 300, y: 88}
+  m_AnchoredPosition: {x: -24, y: 22}
+  m_SizeDelta: {x: 300, y: 82}
   m_Pivot: {x: 1, y: 0}
 --- !u!222 &920821578034701891
 CanvasRenderer:
@@ -415,7 +414,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.06, g: 0.07, b: 0.1, a: 0.72}
+  m_Color: {r: 0.05, g: 0.06, b: 0.09, a: 0.72}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -432,6 +431,21 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &73706312251540467
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 832532718138103604}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.9, g: 0.73, b: 0.36, a: 0.85}
+  m_EffectDistance: {x: 1.5, y: -1.5}
+  m_UseGraphicAlpha: 1
 --- !u!1 &841712876830638837
 GameObject:
   m_ObjectHideFlags: 0
@@ -1007,7 +1021,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &861886658416686748
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1571,8 +1585,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 32, y: 32}
-  m_SizeDelta: {x: 320, y: 84}
+  m_AnchoredPosition: {x: 24, y: 22}
+  m_SizeDelta: {x: 340, y: 92}
   m_Pivot: {x: 0, y: 0}
 --- !u!1 &3672170465562357491
 GameObject:
@@ -1632,7 +1646,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.85, g: 0.18, b: 0.18, a: 1}
+  m_Color: {r: 0.42, g: 0.88, b: 0.34, a: 0.96}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -2378,7 +2392,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.16, g: 0.49, b: 0.92, a: 1}
+  m_Color: {r: 0.2, g: 0.72, b: 1, a: 0.96}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -3278,8 +3292,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 320, y: 32}
+  m_AnchoredPosition: {x: 0, y: 6}
+  m_SizeDelta: {x: 316, y: 26}
   m_Pivot: {x: 0, y: 0}
 --- !u!222 &408562030359155635
 CanvasRenderer:
@@ -3302,7 +3316,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.08, g: 0.08, b: 0.1, a: 0.82}
+  m_Color: {r: 0.04, g: 0.05, b: 0.09, a: 0.84}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1

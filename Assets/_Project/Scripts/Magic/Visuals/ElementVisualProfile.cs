@@ -70,6 +70,8 @@ namespace MagicWorld.Magic.Visuals
         [Header("Custom Impact & Particle Appearance (100% Editable)")]
         public ImpactArchetype impactArchetype = ImpactArchetype.FireballBurst;
         public Texture2D particleTexture;
+        [Min(1)] public int particleSheetTilesX = 1;
+        [Min(1)] public int particleSheetTilesY = 1;
         public bool particleAdditiveBlend = true;
         public bool hasPersistentAftermath = false;
 

@@ -207,13 +207,53 @@ namespace MagicWorld.Magic.Core
             return bp;
         }
 
+        /// <summary>
+        /// Receita secreta da Magia Proibida DOOM (6-6-6: 3 círculos de Umbra fundidos).
+        /// </summary>
+        public static SpellBlueprint CreateDoomBlueprint()
+        {
+            SpellBlueprint bp = new SpellBlueprint
+            {
+                outerTrigger = OuterRingTrigger.Clavis,
+                combineMode = CircleCombineMode.Fusion,
+                secondaryCombineMode = CircleCombineMode.Fusion
+            };
+            for (int i = 0; i < MaxCircles; i++)
+            {
+                bp.circles.Add(new MagicCircleData
+                {
+                    shape = InvocationShape.Penta,
+                    element = MagicElement.Umbra,
+                    trajectory = SpellTrajectory.Vor,
+                    location = CastLocation.Cado,
+                    effectMode = SpellEffectMode.Fragor
+                });
+            }
+            return bp;
+        }
+
+        /// <summary>
+        /// Retorna verdadeiro se a receita for a combinação secreta 6-6-6 (3 círculos de Umbra em Fusão).
+        /// </summary>
+        public bool IsDoomForbidden()
+        {
+            if (circles == null || circles.Count < MaxCircles) return false;
+            if (GetLinkMode(0) != CircleCombineMode.Fusion || GetLinkMode(1) != CircleCombineMode.Fusion) return false;
+            return circles[0].element == MagicElement.Umbra
+                && circles[1].element == MagicElement.Umbra
+                && circles[2].element == MagicElement.Umbra;
+        }
+
         public void Sanitize()
         {
             if (circles == null) circles = new List<MagicCircleData>();
             if (circles.Count == 0) circles.Add(new MagicCircleData());
             while (circles.Count > MaxCircles) circles.RemoveAt(circles.Count - 1);
-            if ((byte)combineMode > (byte)CircleCombineMode.Host) combineMode = CircleCombineMode.Fusion;
-            if ((byte)secondaryCombineMode > (byte)CircleCombineMode.Host) secondaryCombineMode = CircleCombineMode.Fusion;
+            // Modo Host foi removido -> normaliza receitas antigas para Fusion
+            if (combineMode == CircleCombineMode.Host || (byte)combineMode > (byte)CircleCombineMode.OnHitTrigger)
+                combineMode = CircleCombineMode.Fusion;
+            if (secondaryCombineMode == CircleCombineMode.Host || (byte)secondaryCombineMode > (byte)CircleCombineMode.OnHitTrigger)
+                secondaryCombineMode = CircleCombineMode.Fusion;
 
             for (int i = 0; i < circles.Count; i++)
             {
@@ -227,8 +267,17 @@ namespace MagicWorld.Magic.Core
                     // Penta nunca sai do cajado (Locus); padrão seguro é Surgo (do chão p/ cima)
                     c.location = CastLocation.Surgo;
                 }
+                else if (c.shape == InvocationShape.Orbis)
+                {
+                    // Orbis foi unificado em Quadra (Vallum) -> fallback seguro em receitas antigas
+                    c.shape = InvocationShape.Quadra;
+                    c.location = CastLocation.Surgo;
+                    c.effectMode = SpellEffectMode.Flux;
+                }
                 else if (c.shape == InvocationShape.Saltus)
                 {
+                    // Saltus foi removido do jogo -> fallback seguro para Trias em receitas antigas
+                    c.shape = InvocationShape.Trias;
                     c.location = CastLocation.Locus;
                 }
                 else if (c.shape == InvocationShape.Custos && (c.location == CastLocation.Cado || c.location == CastLocation.Circum))

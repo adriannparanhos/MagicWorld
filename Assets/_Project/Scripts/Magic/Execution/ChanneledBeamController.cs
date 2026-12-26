@@ -53,6 +53,8 @@ namespace MagicWorld.Magic.Execution
         private float _maxRange;
         private bool _isOwnerAuthority;
         private bool _payloadFired;
+        private bool _hasDetonated;
+        private Vector3 _lastImpactTipPos;
 
         // Lux: aquecimento progressivo até 2.2x no mesmo alvo
         private CombatantIdentity _luxLockedTarget;
@@ -76,9 +78,13 @@ namespace MagicWorld.Magic.Execution
         // Visuais e estado físico dedicados por Elemento (acabando com "tudo é laser"!)
         private Transform _coneVisualRoot;
         private ParticleSystem _coneParticles;
+        private ParticleSystem _fluidSprayParticles;
+        private GameObject _fusionLensingSphere;
+        private float _fusionRingTimer;
         private float _seismicSpikeTimer;
         private Rigidbody _telekinesisBlock;
         private bool _telekinesisLaunched;
+        private TripleFluxBeamBehaviour _tripleFlux;
 
         public int ActiveBeamCount => _beams.Count;
         public int CurrentReflectCount { get; private set; }
@@ -138,21 +144,39 @@ namespace MagicWorld.Magic.Execution
             _maxRange = _circle.element == MagicElement.Terra ? 18.0f : 34.0f;
             _tickTimer = 0.05f;
 
-            BuildBeamVisuals();
-            _loopAudio = SpellAudioLibrary.AttachFluxLoop(gameObject, _profile, 0.65f);
-            SpellCameraFeedback.NotifyFluxChannel(_owner, _duration, _profile != null && _profile.IsFusion);
+            bool useCreativeFluxEngine = _circle.trajectory != SpellTrajectory.Reverbero;
+            FluxTripleSpec fluxSpec = useCreativeFluxEngine
+                ? FluxTripleRegistry.ResolveForAnyFlux(_profile, _circle.element)
+                : null;
+            bool isTripleFlux = fluxSpec != null && fluxSpec.CircleTier >= 3;
 
             _clashRecord = new ActiveFluxBeamRecord
             {
                 BeamId = gameObject.GetHashCode(),
                 Owner = _owner,
-                PowerLevel = SpellClashSystem.ComputePowerLevel(bp),
+                PowerLevel = isTripleFlux ? 9 : SpellClashSystem.ComputePowerLevel(bp),
                 Origin = _origin,
                 Direction = _smoothDir,
-                MaxRange = _maxRange,
+                MaxRange = fluxSpec != null ? fluxSpec.Range : _maxRange,
                 BeamColor = _profile != null ? _profile.PrimaryColor : Color.cyan
             };
             SpellClashSystem.RegisterFluxBeam(_clashRecord);
+
+            if (fluxSpec != null)
+            {
+                _maxRange = fluxSpec.Range;
+                _tripleFlux = gameObject.AddComponent<TripleFluxBeamBehaviour>();
+                _tripleFlux.Initialize(fluxSpec, _profile, _owner, _ownerMage, _executor, _clashRecord, _onHitPayload, _isOwnerAuthority, _duration, _origin, _smoothDir);
+                ActiveFluxPhysicalMode = $"Flux_{fluxSpec.Form}_{fluxSpec.FluxName}";
+                _loopAudio = SpellAudioLibrary.AttachFluxLoop(gameObject, _profile, isTripleFlux ? 0.90f : 0.68f);
+                SpellCameraFeedback.NotifyFluxChannel(_owner, _duration, _profile != null && (_profile.IsFusion || isTripleFlux));
+            }
+            else
+            {
+                BuildBeamVisuals();
+                _loopAudio = SpellAudioLibrary.AttachFluxLoop(gameObject, _profile, 0.65f);
+                SpellCameraFeedback.NotifyFluxChannel(_owner, _duration, _profile != null && _profile.IsFusion);
+            }
 
             // Executa um frame imediato para já atualizar geometria no frame 0
             StepChannelFrame(0.016f, allowTick: true);
@@ -160,6 +184,15 @@ namespace MagicWorld.Magic.Execution
 
         private void OnDestroy()
         {
+            if (_tripleFlux != null)
+            {
+                _tripleFlux.ReleaseAnchor();
+            }
+            if (_fusionLensingSphere != null)
+            {
+                EnvironmentalReactionHub.ReturnLensing(_fusionLensingSphere);
+                _fusionLensingSphere = null;
+            }
             if (_telekinesisBlock != null && !_telekinesisLaunched)
             {
                 LaunchTelekinesisBlock();
@@ -174,14 +207,28 @@ namespace MagicWorld.Magic.Execution
             _elapsed += dt;
             if (_elapsed >= _duration)
             {
+                if (!_hasDetonated)
+                {
+                    _hasDetonated = true;
+                    Vector3 tipPos = _lastImpactTipPos.sqrMagnitude > 0.001f ? _lastImpactTipPos : (_origin + _smoothDir * 6f);
+                    if (_tripleFlux != null)
+                    {
+                        _tripleFlux.OnChannelComplete(tipPos);
+                    }
+                    else
+                    {
+                        ElementalEndExplosionVfx.Spawn(_profile, tipPos, baseScale: 0.95f);
+                        SpellAudioLibrary.PlayImpact(_profile, tipPos);
+                    }
+                }
                 Destroy(gameObject);
                 return;
             }
 
-            // Redução de ~30% na velocidade de movimento do conjurador enquanto canaliza (HasStateAuthority)
+            // Redução de 20% na velocidade de movimento e voo enquanto canaliza qualquer FLUX (jogador continua livre para andar e voar!)
             if (_isOwnerAuthority && _ownerMage != null && _circle.location == CastLocation.Locus)
             {
-                _ownerMage.RequestApplyControlDebuff(slowMoveMult: 0.70f, slowJumpMult: 1.0f, slowDuration: 0.25f);
+                _ownerMage.RequestApplyControlDebuff(slowMoveMult: 0.80f, slowJumpMult: 1.0f, slowDuration: 0.25f);
             }
 
             _tickTimer -= dt;
@@ -219,10 +266,24 @@ namespace MagicWorld.Magic.Execution
             else if (_elapsed > _duration - 0.25f) widthFade = Mathf.Clamp01((_duration - _elapsed) / 0.25f);
             float pulse = (1.0f + Mathf.Sin(Time.time * 26f) * 0.12f) * widthFade;
 
+            if (_tripleFlux != null)
+            {
+                Vector3 tipEnd = _tripleFlux.StepFrame(_origin, _smoothDir, dt, _elapsed, widthFade, allowTick);
+                _lastImpactTipPos = tipEnd;
+                return;
+            }
+
             CurrentReflectCount = 0;
 
-            // ==================== 7 IDENTIDADES FÍSICAS REAIS NO FLUX ====================
-            // 1. IGNIS (sem Reverbero): Lança-Chamas em Cone volumétrico + incendeia o mapa!
+            // ==================== 21 FUSÕES DUPLAS NO FLUX (CONCORDÂNCIA FÍSICA REAL) ====================
+            if (_profile != null && _profile.IsFusion && _circle.trajectory != SpellTrajectory.Reverbero)
+            {
+                if (TryEvaluateDoubleFusionFlux(dt, pulse, widthFade, allowTick))
+                    return;
+            }
+
+            // ==================== 7 IDENTIDADES FÍSICAS SOLO NO FLUX ====================
+            // 1. IGNIS (sem Reverbero): Lança-Chamas orgânico em partículas World Space + incendeia o mapa!
             if (_circle.element == MagicElement.Ignis && _circle.trajectory != SpellTrajectory.Reverbero && (_profile == null || !_profile.ChainLightning))
             {
                 ActiveFluxPhysicalMode = "IgnisFlamethrower";
@@ -323,60 +384,318 @@ namespace MagicWorld.Magic.Execution
             }
         }
 
-        private void EnsureConeVisual(bool isWind)
+        private bool TryEvaluateDoubleFusionFlux(float dt, float pulse, float widthFade, bool allowTick)
+        {
+            ElementalFusion f = _profile.Fusion;
+            switch (f)
+            {
+                // ---- LANÇA-CHAMAS, SOPROS E CONES ORGÂNICOS EM WORLD SPACE (ZERO LASER RETO!) ----
+                case ElementalFusion.Vulcan:   // Lança-Magma vulcânico
+                case ElementalFusion.Inferna:  // Lança-Chamas supersônico longo
+                case ElementalFusion.Cineris:  // Lança-Chamas negro (drena MP)
+                case ElementalFusion.Stella:   // Fluxo solar gravitacional (com lente!)
+                case ElementalFusion.Nebula:   // Jato denso de vapor escaldante
+                case ElementalFusion.Glacies:  // Sopro congelante (crio-lança)
+                case ElementalFusion.Arena:    // Jato abrasivo de areia
+                {
+                    ActiveFluxPhysicalMode = $"FusionStream_{f}";
+                    FluxParticleKind kind = f == ElementalFusion.Glacies ? FluxParticleKind.Ice
+                        : (f == ElementalFusion.Nebula || f == ElementalFusion.Arena ? FluxParticleKind.Smoke : FluxParticleKind.Fire);
+                    float range = f == ElementalFusion.Inferna ? 21.0f : (f == ElementalFusion.Vulcan ? 14.5f : 17.0f);
+                    float halfAngle = _circle.trajectory == SpellTrajectory.Spargo ? 26f : 18f;
+                    EvaluateOrganicBreathStream(kind, range, halfAngle, widthFade, allowTick,
+                        pullInward: f == ElementalFusion.Stella,
+                        pushOutward: f == ElementalFusion.Inferna || f == ElementalFusion.Nebula || f == ElementalFusion.Arena,
+                        hasLensing: f == ElementalFusion.Stella);
+                    return true;
+                }
+
+                // ---- JORROS FLUIDOS PARABÓLICOS COM GOTAS (Lama / Veneno / Abissal) ----
+                case ElementalFusion.Lutum:
+                case ElementalFusion.Venenum:
+                case ElementalFusion.Abyssus:
+                {
+                    ActiveFluxPhysicalMode = $"FusionFluid_{f}";
+                    EvaluateAquaParabolicStream(_beams[0], pulse, allowTick);
+                    return true;
+                }
+
+                // ---- TRILHA SÍSMICA / ESTACAS (Obsidiana / Sismo) ----
+                case ElementalFusion.Obside:
+                case ElementalFusion.Seismos:
+                {
+                    ActiveFluxPhysicalMode = $"FusionSeismic_{f}";
+                    EvaluateTerraSeismicTrail(_beams[0], pulse, widthFade, allowTick);
+                    return true;
+                }
+
+                // ---- CORREDORES DE VENTO / VÓRTICE / VÁCUO (Anéis avançando reto na mira!) ----
+                case ElementalFusion.Vortex:
+                case ElementalFusion.Vacuus:
+                {
+                    ActiveFluxPhysicalMode = $"FusionWind_{f}";
+                    EvaluateOrganicBreathStream(
+                        f == ElementalFusion.Vacuus ? FluxParticleKind.Dark : FluxParticleKind.Wind,
+                        range: 20.0f, halfAngle: 20f, widthFade, allowTick,
+                        pullInward: true, pushOutward: false, hasLensing: f == ElementalFusion.Vortex);
+                    _fusionRingTimer -= dt;
+                    if (_fusionRingTimer <= 0f)
+                    {
+                        _fusionRingTimer = 0.24f;
+                        AnimeImpactFX.SpawnFlightMachRing(_origin + _smoothDir * 2.2f, _smoothDir, _profile.PrimaryColor * 2.0f, 1.35f);
+                    }
+                    return true;
+                }
+
+                // ---- FEIXES RETOS ENERGÉTICOS & CORTANTES (Prisma / Solis / Crysta / Fulgur / Eclipsa / Quasar / Nihil) ----
+                case ElementalFusion.Prisma: // Tridente prismático reto (-10°, 0°, +10°)
+                {
+                    ActiveFluxPhysicalMode = "FusionPrismTrident";
+                    float[] angles = { -10f, 0f, 10f };
+                    Vector3 lastTip = _origin + _smoothDir * _maxRange;
+                    int beamCount = Mathf.Min(3, _beams.Count);
+                    for (int i = 0; i < beamCount; i++)
+                    {
+                        Vector3 bDir = Quaternion.AngleAxis(angles[i], Vector3.up) * _smoothDir;
+                        Vector3 end = EvaluateSingleRayBeam(_beams[i], _origin, bDir, pulse * (i == 1 ? 0.95f : 0.72f), allowTick, dmgMult: 0.52f, checkClash: i == 1);
+                        if (i == 1) lastTip = end;
+                    }
+                    UpdateImpactTip(lastTip);
+                    return true;
+                }
+
+                case ElementalFusion.Crysta: // Feixe cristalino reto que brota estacas de cristal onde toca o chão!
+                {
+                    ActiveFluxPhysicalMode = "FusionCrystaBeam";
+                    Vector3 tip = EvaluateSingleRayBeam(_beams[0], _origin, _smoothDir, pulse, allowTick, dmgMult: 1.0f, checkClash: true);
+                    UpdateImpactTip(tip);
+                    _seismicSpikeTimer -= dt;
+                    if (_seismicSpikeTimer <= 0f && Vector3.Distance(_origin, tip) < _maxRange - 0.5f)
+                    {
+                        _seismicSpikeTimer = 0.28f;
+                        SpawnSeismicGroundSpike(tip);
+                    }
+                    return true;
+                }
+
+                case ElementalFusion.Solis:   // Feixe de plasma solar reto + faíscas ígneas em World Space
+                case ElementalFusion.Eclipsa: // Feixe de eclipse reto (anula projéteis/armadilhas)
+                case ElementalFusion.Quasar:  // Feixe pulsar reto com anéis rítmicos avançando
+                case ElementalFusion.Nihil:   // Feixe buraco negro com lente gravitacional viva na ponta
+                {
+                    ActiveFluxPhysicalMode = $"FusionBeam_{f}";
+                    Vector3 tip = EvaluateSingleRayBeam(_beams[0], _origin, _smoothDir, pulse * 1.15f, allowTick, dmgMult: 1.05f, checkClash: true);
+                    UpdateImpactTip(tip);
+
+                    if (f == ElementalFusion.Quasar || f == ElementalFusion.Solis)
+                    {
+                        _fusionRingTimer -= dt;
+                        if (_fusionRingTimer <= 0f)
+                        {
+                            _fusionRingTimer = f == ElementalFusion.Quasar ? 0.28f : 0.36f;
+                            AnimeImpactFX.SpawnFlightMachRing(_origin + _smoothDir * 2.5f, _smoothDir, _profile.PrimaryColor * 2.2f, 1.15f);
+                        }
+                    }
+
+                    if (f == ElementalFusion.Nihil)
+                    {
+                        EnsureFusionLensing(tip, 5.2f);
+                    }
+                    return true;
+                }
+
+                case ElementalFusion.Fulgur:
+                {
+                    ActiveFluxPhysicalMode = "FulgurChain";
+                    Vector3 end = EvaluateFulgurChainBeam(_beams[0], _origin, _smoothDir, pulse, allowTick);
+                    UpdateImpactTip(end);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void EnsureFusionLensing(Vector3 tipPos, float scale)
+        {
+            if (_fusionLensingSphere == null)
+            {
+                _fusionLensingSphere = EnvironmentalReactionHub.SpawnLensingDistortion(
+                    null, tipPos, scale: scale,
+                    ringHdrColor: (_profile != null ? _profile.PrimaryColor : Color.magenta) * 2.5f,
+                    strength: 0.11f, swirlSpeed: 4.8f, duration: 0f);
+            }
+            if (_fusionLensingSphere != null)
+            {
+                _fusionLensingSphere.transform.position = tipPos;
+            }
+        }
+
+        private void EnsureOrganicParticleStream(FluxParticleKind kind, bool isWide)
         {
             if (_coneVisualRoot != null) return;
             HideStandardBeamLines();
 
-            GameObject root = new GameObject(isWind ? "VentusGustConeVisual" : "IgnisFlamethrowerConeVisual");
+            GameObject root = new GameObject($"FluxOrganicStream_{kind}");
             root.transform.SetParent(transform, false);
             _coneVisualRoot = root.transform;
 
-            // Cone volumétrico com ProceduralSpellMeshCache.GetInvertedFunnelMesh() rotacionado +90° para a frente!
-            Mesh funnelMesh = ProceduralSpellMeshCache.GetInvertedFunnelMesh();
-            if (funnelMesh != null)
-            {
-                GameObject coneObj = new GameObject("FluxConeMesh");
-                coneObj.transform.SetParent(_coneVisualRoot, false);
-                coneObj.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                float wideMult = _circle.trajectory == SpellTrajectory.Spargo ? 1.45f : 1.0f;
-                coneObj.transform.localScale = new Vector3(0.85f * wideMult, 1.05f, 0.85f * wideMult);
-
-                MeshFilter mf = coneObj.AddComponent<MeshFilter>();
-                mf.sharedMesh = funnelMesh;
-                MeshRenderer mr = coneObj.AddComponent<MeshRenderer>();
-                Shader sh = Shader.Find("Custom/MagicWorld/VortexScroll") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
-                Material mat = new Material(sh);
-                Color c1 = _profile != null ? _profile.PrimaryColor : (isWind ? new Color(0.45f, 0.95f, 0.72f, 0.45f) : new Color(1.0f, 0.36f, 0.08f, 0.82f));
-                Color c2 = _profile != null ? _profile.EmissiveColor : c1 * 2.0f;
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", isWind ? new Color(c1.r, c1.g, c1.b, 0.42f) : c2);
-                if (mat.HasProperty("_SecondaryColor")) mat.SetColor("_SecondaryColor", c1);
-                if (mat.HasProperty("_ScrollSpeed")) mat.SetVector("_ScrollSpeed", new Vector4(1.4f, -3.2f, 0f, 0f));
-                if (mat.HasProperty("_AlphaFade")) mat.SetFloat("_AlphaFade", isWind ? 0.55f : 0.92f);
-                mr.sharedMaterial = mat;
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-
-            // Partículas em cone saindo da varinha
-            GameObject psGo = new GameObject("FluxConeParticles");
+            // 100% Partículas orgânicas em World Space (ZERO cone branco sólido, ZERO clonagem de material!)
+            GameObject psGo = new GameObject("FluxOrganicParticles");
+            psGo.SetActive(false);
             psGo.transform.SetParent(_coneVisualRoot, false);
             _coneParticles = psGo.AddComponent<ParticleSystem>();
+
+            Color c1 = _profile != null ? _profile.PrimaryColor : new Color(1f, 0.42f, 0.10f, 1f);
+            Color cStart = kind == FluxParticleKind.Fire ? Color.Lerp(c1, new Color(1f, 0.92f, 0.45f), 0.42f) : c1;
+            Color cEnd = kind == FluxParticleKind.Fire ? new Color(c1.r * 0.45f, c1.g * 0.18f, c1.b * 0.12f, 0f) : new Color(c1.r, c1.g, c1.b, 0f);
+
             var main = _coneParticles.main;
+            main.playOnAwake = false;
             main.loop = true;
+            main.duration = 2.0f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.65f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(14f, 20f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.15f);
-            main.startColor = _profile != null ? _profile.PrimaryColor : (isWind ? new Color(0.75f, 1f, 0.9f, 0.45f) : new Color(1f, 0.45f, 0.1f, 0.85f));
-            main.maxParticles = 64;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.85f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(18f, 26f);
+            main.startSize = new ParticleSystem.MinMaxCurve(kind == FluxParticleKind.Smoke ? 0.95f : 0.62f, kind == FluxParticleKind.Smoke ? 2.1f : 1.45f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = kind == FluxParticleKind.Fire ? (_profile != null && _profile.CreatesMagma ? 0.35f : -0.18f) : 0f;
+            main.startColor = cStart;
+            main.maxParticles = 140;
+
             var em = _coneParticles.emission;
-            em.rateOverTime = 45f;
+            em.rateOverTime = kind == FluxParticleKind.Fire || kind == FluxParticleKind.Smoke ? 95f : 75f;
+
             var shMod = _coneParticles.shape;
             shMod.shapeType = ParticleSystemShapeType.Cone;
-            shMod.angle = _circle.trajectory == SpellTrajectory.Spargo ? 26f : 17f;
-            shMod.radius = 0.25f;
+            shMod.angle = isWide ? 18f : 11.5f;
+            shMod.radius = 0.22f;
+
+            var szLife = _coneParticles.sizeOverLifetime;
+            szLife.enabled = true;
+            szLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 0.42f), new Keyframe(0.5f, 1.35f), new Keyframe(1f, 2.2f)));
+
+            var colLife = _coneParticles.colorOverLifetime;
+            colLife.enabled = true;
+            Gradient grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(cStart, 0f), new GradientColorKey(c1, 0.45f), new GradientColorKey(cEnd, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.90f, 0.14f), new GradientAlphaKey(0f, 1f) });
+            colLife.color = grad;
+
             ParticleSystemRenderer psr = psGo.GetComponent<ParticleSystemRenderer>();
-            if (psr != null) psr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+            if (psr != null)
+            {
+                Material mat = kind == FluxParticleKind.Fire
+                    ? SpellElementFlyweight.GetSharedFireMaterial()
+                    : (kind == FluxParticleKind.Smoke || kind == FluxParticleKind.Dark
+                        ? SpellElementFlyweight.GetSharedSmokeMaterial()
+                        : SpellElementFlyweight.GetSharedParticlesMaterial(additive: kind != FluxParticleKind.Ice));
+                psr.sharedMaterial = mat;
+                psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+            }
+
+            psGo.SetActive(true);
+            _coneParticles.Play(true);
+
+            // Pluma secundária de fumaça suave em lança-chamas (realismo de fogo!)
+            if (kind == FluxParticleKind.Fire)
+            {
+                GameObject smokeGo = new GameObject("FluxFireSmokePlume");
+                smokeGo.SetActive(false);
+                smokeGo.transform.SetParent(_coneVisualRoot, false);
+                ParticleSystem sps = smokeGo.AddComponent<ParticleSystem>();
+                var sm = sps.main;
+                sm.playOnAwake = false;
+                sm.loop = true;
+                sm.duration = 2.0f;
+                sm.simulationSpace = ParticleSystemSimulationSpace.World;
+                sm.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.15f);
+                sm.startSpeed = new ParticleSystem.MinMaxCurve(14f, 20f);
+                sm.startSize = new ParticleSystem.MinMaxCurve(0.9f, 1.9f);
+                sm.gravityModifier = -0.32f;
+                sm.startColor = new Color(0.20f, 0.18f, 0.22f, 0.42f);
+                sm.maxParticles = 60;
+                var sem = sps.emission;
+                sem.rateOverTime = 28f;
+                var ssh = sps.shape;
+                ssh.shapeType = ParticleSystemShapeType.Cone;
+                ssh.angle = isWide ? 20f : 14f;
+                ssh.radius = 0.25f;
+                ParticleSystemRenderer spsr = smokeGo.GetComponent<ParticleSystemRenderer>();
+                if (spsr != null)
+                {
+                    spsr.sharedMaterial = SpellElementFlyweight.GetSharedSmokeMaterial();
+                    spsr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    spsr.receiveShadows = false;
+                }
+                smokeGo.SetActive(true);
+                sps.Play(true);
+            }
+        }
+
+        private void EnsureConeVisual(bool isWind)
+        {
+            EnsureOrganicParticleStream(isWind ? FluxParticleKind.Wind : FluxParticleKind.Fire, _circle.trajectory == SpellTrajectory.Spargo);
+        }
+
+        private void EvaluateOrganicBreathStream(
+            FluxParticleKind kind, float range, float halfAngle, float widthFade, bool allowTick,
+            bool pullInward, bool pushOutward, bool hasLensing)
+        {
+            EnsureOrganicParticleStream(kind, _circle.trajectory == SpellTrajectory.Spargo);
+            _coneVisualRoot.position = _origin;
+            _coneVisualRoot.rotation = ModularSpellVfxController.ComputeSafeLookRotation(_smoothDir);
+
+            Vector3 tipPt = _origin + _smoothDir * (range * 0.78f);
+            bool hitSurface = Physics.Raycast(_origin, _smoothDir, out RaycastHit surfHit, range, ~0, QueryTriggerInteraction.Ignore);
+            if (hitSurface) tipPt = surfHit.point;
+            UpdateImpactTip(tipPt);
+
+            if (hasLensing) EnsureFusionLensing(tipPt, 4.6f);
+
+            if (!allowTick) return;
+
+            MagicElement surfaceElem = _profile != null && _profile.BaseElement != MagicElement.None ? _profile.BaseElement : _circle.element;
+            ElementalFusion surfaceFusion = _profile != null ? _profile.Fusion : ElementalFusion.None;
+            if (hitSurface)
+                VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(surfHit.point, 2.5f, surfaceElem, GetOwnerPlayerRef(), surfaceFusion, _smoothDir);
+            else if (Physics.Raycast(tipPt, Vector3.down, out RaycastHit groundBelow, 22f, ~0, QueryTriggerInteraction.Ignore))
+                VoxelSurfaceStateManager.EnsureInstance().ApplyElementToSurface(groundBelow.point, 2.2f, surfaceElem, GetOwnerPlayerRef(), surfaceFusion, _smoothDir);
+
+            if (!_isOwnerAuthority) return;
+
+            Vector3 coneCenter = _origin + _smoothDir * (range * 0.5f);
+            int hits = Physics.OverlapSphereNonAlloc(coneCenter, range * 0.58f, _coneBuffer, ~0, QueryTriggerInteraction.Collide);
+            _subterTickHitIds.Clear();
+            for (int i = 0; i < hits; i++)
+            {
+                CombatantIdentity target = _coneBuffer[i].GetComponentInParent<CombatantIdentity>();
+                if (target == null || target == _owner) continue;
+                if (!_subterTickHitIds.Add(target.gameObject.GetHashCode())) continue;
+
+                Vector3 toT = (target.transform.position + Vector3.up * 0.9f) - _origin;
+                float d = toT.magnitude;
+                if (d > range || Vector3.Angle(_smoothDir, toT / Mathf.Max(0.01f, d)) > halfAngle) continue;
+
+                Vector3 hitPt = target.transform.position + Vector3.up;
+                DealBeamDamageToTarget(target, ComputeElementalTickDamage(target, 1.05f), hitPt);
+                ApplyElementalHitDebuffs(target, _smoothDir);
+                FusionSignatureEffects.ApplyTargetSignatures(_profile, target, target.GetComponent<NetworkMagePlayer>(), target.GetComponent<NetworkCombatant>(), hitPt);
+
+                if (pullInward || pushOutward)
+                {
+                    Vector3 force = pullInward
+                        ? ((tipPt - target.transform.position).normalized * 10.5f)
+                        : (_smoothDir * 12.5f + Vector3.up * 2.5f);
+                    NetworkMagePlayer tm = target.GetComponent<NetworkMagePlayer>();
+                    if (tm != null) tm.RequestApplyExternalPull(force, isVentusKnockback: pushOutward);
+                    PhysicsImpulseReceiver imp = target.GetComponent<PhysicsImpulseReceiver>();
+                    if (imp != null) imp.AddImpulse(force);
+                }
+            }
         }
 
         private void EvaluateIgnisFlamethrower(float pulse, float widthFade, bool allowTick)
@@ -426,8 +745,50 @@ namespace MagicWorld.Magic.Execution
             }
         }
 
+        private void EnsureFluidSprayParticles()
+        {
+            if (_fluidSprayParticles != null) return;
+            GameObject go = new GameObject("FluidParabolicSpray");
+            go.SetActive(false);
+            go.transform.SetParent(transform, false);
+            _fluidSprayParticles = go.AddComponent<ParticleSystem>();
+            var main = _fluidSprayParticles.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.duration = 2.0f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.05f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(19f, 22f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.42f, 0.95f);
+            main.gravityModifier = 1.65f;
+            main.startColor = _profile != null ? _profile.PrimaryColor : new Color(0.16f, 0.72f, 1.0f, 0.85f);
+            main.maxParticles = 120;
+            var em = _fluidSprayParticles.emission;
+            em.rateOverTime = 75f;
+            var sh = _fluidSprayParticles.shape;
+            sh.shapeType = ParticleSystemShapeType.Cone;
+            sh.angle = 5.5f;
+            sh.radius = 0.18f;
+            ParticleSystemRenderer psr = go.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.sharedMaterial = SpellElementFlyweight.GetSharedFluidMaterial();
+                psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+            }
+            go.SetActive(true);
+            _fluidSprayParticles.Play(true);
+        }
+
         private void EvaluateAquaParabolicStream(BeamPairVisual pair, float pulse, bool allowTick)
         {
+            EnsureFluidSprayParticles();
+            if (_fluidSprayParticles != null)
+            {
+                _fluidSprayParticles.transform.position = _origin;
+                _fluidSprayParticles.transform.rotation = ModularSpellVfxController.ComputeSafeLookRotation(_smoothDir);
+            }
+
             const int samples = 16;
             const float launchSpeed = 20.0f;
             const float grav = 18.0f;
@@ -1120,14 +1481,23 @@ namespace MagicWorld.Magic.Execution
                 return;
             }
 
-            // Terra: dano dobrado contra barreiras físicas (Quadra / Custos) + alta taxa de escavação no VoxelWorld
+            // Notifica CARCER (Quebra por Contraposto ou Shatter Combo!) e VALLUM inimigo
+            QuadraCarcerBehaviour.NotifyHitNearPosition(
+                hit.point, 1.8f, _owner, _circle.element, _profile, ComputeElementalTickDamage(null, dmgMult), _executor);
+
+            QuadraVallumBehaviour hitVallum = hit.collider.GetComponentInParent<QuadraVallumBehaviour>();
+            if (hitVallum != null && !hitVallum.IsBroken && hitVallum.Owner != _owner)
+            {
+                float wallDmg = _circle.element == MagicElement.Terra ? 34f : 16f;
+                hitVallum.AbsorbHit(wallDmg, hit.point);
+            }
+
+            // Terra: dano dobrado contra barreiras físicas (Quadra Vallum / Custos) + alta taxa de escavação no VoxelWorld
             if (_circle.element == MagicElement.Terra)
             {
                 if (_isOwnerAuthority)
                 {
-                    QuadraZoneBehaviour qz = hit.collider.GetComponentInParent<QuadraZoneBehaviour>();
                     SpellSentinel ss = hit.collider.GetComponentInParent<SpellSentinel>();
-                    if (qz != null && _elapsed > 0.8f) Destroy(qz.gameObject);
                     if (ss != null && ss.Owner != _owner && _elapsed > 0.8f) Destroy(ss.gameObject);
                     CarveTerrain(hit.point, radius: 2.15f);
                 }
@@ -1241,20 +1611,7 @@ namespace MagicWorld.Magic.Execution
         private void SpawnIgnisGroundFirePatch(Vector3 pos)
         {
             FirePatchesSpawned++;
-            GameObject patch = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            patch.name = "IgnisFluxFirePatch";
-            Collider c = patch.GetComponent<Collider>();
-            if (c != null) Destroy(c);
-            patch.transform.position = pos + Vector3.up * 0.08f;
-            patch.transform.localScale = new Vector3(1.8f, 0.08f, 1.8f);
-            Renderer r = patch.GetComponent<Renderer>();
-            if (r != null)
-            {
-                r.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
-                SpellElementFlyweight fw = SpellElementFlyweight.Get(_profile);
-                SpellElementFlyweight.ApplyColorWithPropertyBlock(r, fw.PrimaryColor, fw.HdrCoreColor);
-            }
-            Destroy(patch, 2.5f);
+            EnvironmentalReactionHub.SpawnGroundLiquidPatch(pos, 1.55f, MagicWorld.World.SurfaceState.Burning, 2.6f);
         }
 
         private void CarveTerrain(Vector3 pos, float radius)
@@ -1270,7 +1627,8 @@ namespace MagicWorld.Magic.Execution
 
         private void BuildBeamVisuals()
         {
-            int count = _circle.trajectory == SpellTrajectory.Spargo ? 3 : 1;
+            bool needsThree = _circle.trajectory == SpellTrajectory.Spargo || (_profile != null && _profile.Fusion == ElementalFusion.Prisma);
+            int count = needsThree ? 3 : 1;
             for (int i = 0; i < count; i++)
                 _beams.Add(CreateBeamPair($"Beam_{i}"));
 
@@ -1408,6 +1766,7 @@ namespace MagicWorld.Magic.Execution
 
         private void UpdateImpactTip(Vector3 pos)
         {
+            _lastImpactTipPos = pos;
             if (_impactTipRoot != null) _impactTipRoot.position = pos;
         }
 

@@ -173,13 +173,42 @@ namespace MagicWorld.ArcaneLanguage
 
         public static void SpawnBurst(Vector3 center, float radius, Color color, Material material)
         {
-            GameObject burst = ProceduralShapeFactory.CreateShape(
-                "sphere", center, Vector3.one * Mathf.Clamp(radius * 1.1f, 0.8f, 7f), color, false, false, material);
-            burst.name = "ArcaneBurstVFX";
-            Object.Destroy(burst.GetComponent<Collider>());
-            Object.Destroy(burst.GetComponent<Rigidbody>());
-            ProceduralShapeFactory.AttachProceduralVfx(burst, "sparks", color);
-            Object.Destroy(burst, 0.32f);
+            // Substitui a antiga esfera sólida por anel de onda de choque horizontal + faíscas (ZERO bolinhas sólidas!)
+            float r = Mathf.Clamp(radius * 0.85f, 0.9f, 9.5f);
+            MagicWorld.Magic.Visuals.AnimeImpactFX.SpawnFlightMachRing(center + Vector3.up * 0.18f, Vector3.up, color * 1.9f, r * 0.55f);
+
+            GameObject sparkGo = new GameObject("ArcaneBurstSparks");
+            sparkGo.SetActive(false);
+            sparkGo.transform.position = center;
+            ParticleSystem ps = sparkGo.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.duration = 0.25f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.55f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(r * 1.4f, r * 3.0f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.18f, 0.45f);
+            main.startColor = color;
+            main.gravityModifier = 0.75f;
+            main.maxParticles = 28;
+            var em = ps.emission;
+            em.rateOverTime = 0f;
+            em.SetBursts(new[] { new ParticleSystem.Burst(0f, 22) });
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Sphere;
+            sh.radius = Mathf.Clamp(r * 0.22f, 0.25f, 1.5f);
+            var psr = sparkGo.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                psr.renderMode = ParticleSystemRenderMode.Stretch;
+                psr.lengthScale = 2.2f;
+                psr.sharedMaterial = MagicWorld.Magic.Visuals.SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+                psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+            }
+            sparkGo.SetActive(true);
+            ps.Play(true);
+            Object.Destroy(sparkGo, 0.85f);
         }
 
         public static Vector3 ClampArena(Vector3 p)

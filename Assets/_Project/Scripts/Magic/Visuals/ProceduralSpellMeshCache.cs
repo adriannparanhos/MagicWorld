@@ -11,6 +11,9 @@ namespace MagicWorld.Magic.Visuals
         private static Mesh _invertedFunnelMesh;
         private static Mesh _accretionDiskMesh;
         private static Mesh _crystalSpikeMesh;
+        private static Mesh _crescentSlashMesh;
+        private static Mesh _tidalWaveMesh;
+        private static Mesh _serpentHeadMesh;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCache()
@@ -18,6 +21,9 @@ namespace MagicWorld.Magic.Visuals
             _invertedFunnelMesh = null;
             _accretionDiskMesh = null;
             _crystalSpikeMesh = null;
+            _crescentSlashMesh = null;
+            _tidalWaveMesh = null;
+            _serpentHeadMesh = null;
         }
 
         /// <summary>
@@ -181,6 +187,180 @@ namespace MagicWorld.Magic.Visuals
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             _crystalSpikeMesh = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Lâmina curva em Meia-Lua estilo anime (Getsuga Tensho / Corte de Vento ou Luz Negra).
+        /// Aponta para +Z, largura em X (-1.6..+1.6), dupla-face com espessura leve.
+        /// </summary>
+        public static Mesh GetCrescentSlashMesh()
+        {
+            if (_crescentSlashMesh != null) return _crescentSlashMesh;
+
+            const int segs = 20;
+            Vector3[] verts = new Vector3[(segs + 1) * 2];
+            Vector2[] uvs = new Vector2[(segs + 1) * 2];
+            int[] tris = new int[segs * 12]; // frente + verso
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = i / (float)segs; // 0..1 ao longo do arco
+                float ang = Mathf.Lerp(-72f, 72f, t) * Mathf.Deg2Rad;
+                float edgeTaper = Mathf.Sin(t * Mathf.PI); // 0 nas pontas afiadas, 1 no centro
+
+                float outerR = 1.65f;
+                float innerR = outerR - (0.72f * Mathf.Pow(edgeTaper, 0.75f));
+
+                float sx = Mathf.Sin(ang);
+                float cz = Mathf.Cos(ang) - 0.55f;
+
+                verts[i * 2] = new Vector3(sx * outerR, 0f, cz * outerR);
+                verts[i * 2 + 1] = new Vector3(sx * innerR, 0f, cz * innerR);
+
+                uvs[i * 2] = new Vector2(t, 1f);
+                uvs[i * 2 + 1] = new Vector2(t, 0f);
+            }
+
+            int ti = 0;
+            for (int i = 0; i < segs; i++)
+            {
+                int a = i * 2;
+                int b = a + 1;
+                int c = a + 2;
+                int d = a + 3;
+
+                // Topo
+                tris[ti++] = a; tris[ti++] = c; tris[ti++] = b;
+                tris[ti++] = b; tris[ti++] = c; tris[ti++] = d;
+                // Baixo
+                tris[ti++] = a; tris[ti++] = b; tris[ti++] = c;
+                tris[ti++] = b; tris[ti++] = d; tris[ti++] = c;
+            }
+
+            Mesh mesh = new Mesh { name = "Procedural_CrescentSlash" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            _crescentSlashMesh = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Onda/Tsunami estilizado curvando para frente (+Z), largura em X (-1.8..+1.8), altura ~2.1m.
+        /// </summary>
+        public static Mesh GetTidalWaveMesh()
+        {
+            if (_tidalWaveMesh != null) return _tidalWaveMesh;
+
+            const int widthSegs = 12;
+            const int curlSegs = 10;
+            Vector3[] verts = new Vector3[(widthSegs + 1) * (curlSegs + 1)];
+            Vector2[] uvs = new Vector2[(widthSegs + 1) * (curlSegs + 1)];
+            int[] tris = new int[widthSegs * curlSegs * 12];
+
+            int idx = 0;
+            for (int y = 0; y <= curlSegs; y++)
+            {
+                float v = y / (float)curlSegs; // 0 = base atrás, 1 = crista curvada na frente
+                // Perfil de onda quebrando em arco
+                float angle = v * Mathf.PI * 1.12f;
+                float zBase = Mathf.Lerp(-1.1f, 0.85f, v) + Mathf.Sin(angle) * 0.42f;
+                float yBase = Mathf.Sin(v * Mathf.PI * 0.78f) * 2.15f;
+                if (v > 0.72f)
+                {
+                    float tip = (v - 0.72f) / 0.28f;
+                    zBase += tip * 0.55f;
+                    yBase -= tip * tip * 0.55f;
+                }
+
+                for (int x = 0; x <= widthSegs; x++)
+                {
+                    float u = x / (float)widthSegs;
+                    float nx = (u - 0.5f) * 2f; // -1..+1
+                    float arch = 1f - nx * nx * 0.38f;
+                    float px = nx * 1.95f;
+                    float py = Mathf.Max(0f, yBase * arch);
+                    float pz = zBase * arch + Mathf.Cos(u * Mathf.PI * 3f) * 0.08f;
+
+                    verts[idx] = new Vector3(px, py, pz);
+                    uvs[idx] = new Vector2(u, v);
+                    idx++;
+                }
+            }
+
+            int ti = 0;
+            int stride = widthSegs + 1;
+            for (int y = 0; y < curlSegs; y++)
+            {
+                for (int x = 0; x < widthSegs; x++)
+                {
+                    int a = y * stride + x;
+                    int b = a + stride;
+                    int c = a + 1;
+                    int d = b + 1;
+
+                    tris[ti++] = a; tris[ti++] = b; tris[ti++] = c;
+                    tris[ti++] = c; tris[ti++] = b; tris[ti++] = d;
+                    tris[ti++] = a; tris[ti++] = c; tris[ti++] = b;
+                    tris[ti++] = c; tris[ti++] = d; tris[ti++] = b;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "Procedural_TidalWave" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            _tidalWaveMesh = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Cabeça estilizada de Dragão / Serpente Elemental com chifres apontando para +Z.
+        /// </summary>
+        public static Mesh GetSerpentHeadMesh()
+        {
+            if (_serpentHeadMesh != null) return _serpentHeadMesh;
+
+            Vector3[] verts =
+            {
+                new Vector3(0f, 0.05f, 1.45f),     // 0: ponta do focinho
+                new Vector3(-0.48f, 0.28f, 0.15f), // 1: bochecha superior esq
+                new Vector3(0.48f, 0.28f, 0.15f),  // 2: bochecha superior dir
+                new Vector3(0f, 0.56f, -0.15f),    // 3: crista central
+                new Vector3(-0.34f, -0.26f, 0.25f),// 4: mandíbula esq
+                new Vector3(0.34f, -0.26f, 0.25f), // 5: mandíbula dir
+                new Vector3(0f, -0.18f, -0.55f),   // 6: base garganta
+                new Vector3(-0.82f, 0.72f, -1.10f),// 7: chifre esq
+                new Vector3(0.82f, 0.72f, -1.10f), // 8: chifre dir
+                new Vector3(0f, 0.18f, -0.78f)     // 9: nuca
+            };
+
+            int[] tris =
+            {
+                0, 3, 1,  0, 2, 3,
+                0, 1, 4,  0, 5, 2,  0, 4, 5,
+                1, 3, 7,  3, 2, 8,
+                1, 7, 9,  2, 9, 8,  3, 9, 7,  3, 8, 9,
+                1, 9, 6,  1, 6, 4,  2, 6, 9,  2, 5, 6,
+                4, 6, 5
+            };
+
+            Vector2[] uvs = new Vector2[verts.Length];
+            for (int i = 0; i < verts.Length; i++)
+                uvs[i] = new Vector2(verts[i].x * 0.5f + 0.5f, Mathf.InverseLerp(-1.1f, 1.45f, verts[i].z));
+
+            Mesh mesh = new Mesh { name = "Procedural_SerpentHead" };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            _serpentHeadMesh = mesh;
             return mesh;
         }
     }

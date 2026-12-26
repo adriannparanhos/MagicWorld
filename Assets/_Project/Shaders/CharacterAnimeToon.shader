@@ -2,13 +2,17 @@ Shader "MagicWorld/CharacterAnimeToon"
 {
     Properties
     {
+        _BaseMap ("Albedo Texture (Optional)", 2D) = "white" {}
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
-        _ShadowTint ("Shadow Tint", Color) = (0.36, 0.36, 0.58, 1)
-        _RimColor ("Rim Light Color", Color) = (1.0, 0.96, 0.85, 1)
-        _RimPower ("Rim Power", Range(1.5, 8.0)) = 3.5
-        _RimStrength ("Rim Strength", Range(0.0, 1.5)) = 0.65
-        _OutlineColor ("Outline Color", Color) = (0.08, 0.07, 0.13, 1)
-        _OutlineThickness ("Outline Thickness", Range(0.0, 0.08)) = 0.022
+        _ShadowTint ("Shadow Tint", Color) = (0.42, 0.44, 0.66, 1)
+        _SpecColor ("Anime Specular Color", Color) = (1.0, 0.98, 0.94, 1)
+        _SpecStrength ("Specular Strength", Range(0.0, 1.5)) = 0.18
+        _SpecPower ("Specular Shininess", Range(4.0, 64.0)) = 22.0
+        _RimColor ("Rim Light Color", Color) = (1.0, 0.96, 0.88, 1)
+        _RimPower ("Rim Power", Range(1.5, 8.0)) = 3.2
+        _RimStrength ("Rim Strength", Range(0.0, 1.5)) = 0.55
+        _OutlineColor ("Outline Color", Color) = (0.10, 0.08, 0.16, 1)
+        _OutlineThickness ("Outline Thickness", Range(0.0, 0.04)) = 0.0045
         [HDR] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 1)
     }
 
@@ -21,7 +25,7 @@ Shader "MagicWorld/CharacterAnimeToon"
             "Queue" = "Geometry"
         }
 
-        // Pass 1: ForwardLit Cel-Shading (3 faixas) + Additional Lights + Rim Light Anime
+        // Pass 1: Smooth Stylized Anime Cel-Shading + Specular Band + Additional Lights + Rim Light
         Pass
         {
             Name "ForwardLit"
@@ -32,16 +36,23 @@ Shader "MagicWorld/CharacterAnimeToon"
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile _ _FORWARD_PLUS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile _ _SHADOWS_SOFT
             #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
+
             CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
                 half4 _BaseColor;
                 half4 _ShadowTint;
+                half4 _SpecColor;
+                half  _SpecStrength;
+                half  _SpecPower;
                 half4 _RimColor;
                 half  _RimPower;
                 half  _RimStrength;
@@ -56,6 +67,7 @@ Shader "MagicWorld/CharacterAnimeToon"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
+                float2 uv         : TEXCOORD0;
             };
 
             struct Varyings
@@ -63,7 +75,8 @@ Shader "MagicWorld/CharacterAnimeToon"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
-                float  fogFactor  : TEXCOORD2;
+                float2 uv         : TEXCOORD2;
+                float  fogFactor  : TEXCOORD3;
             };
 
             Varyings vert(Attributes IN)
@@ -75,6 +88,7 @@ Shader "MagicWorld/CharacterAnimeToon"
                 OUT.positionCS = posInputs.positionCS;
                 OUT.positionWS = posInputs.positionWS;
                 OUT.normalWS = NormalizeNormalPerVertex(normInputs.normalWS);
+                OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 OUT.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
                 return OUT;
             }
@@ -86,17 +100,30 @@ Shader "MagicWorld/CharacterAnimeToon"
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
 
-                half ndotl = dot(normalWS, mainLight.direction) * mainLight.shadowAttenuation;
-                half3 litCol;
-                if (ndotl > 0.35h)
-                    litCol = _BaseColor.rgb * mainLight.color * 1.08h;
-                else if (ndotl > 0.05h)
-                    litCol = _BaseColor.rgb * lerp(_ShadowTint.rgb, mainLight.color, 0.60h) * 0.80h;
-                else
-                    litCol = _BaseColor.rgb * _ShadowTint.rgb;
+                half3 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv).rgb;
+                half3 albedo = texCol * _BaseColor.rgb;
 
-                // Luzes Adicionais (PointLights próximas iluminam o personagem, animais e cajado!)
-                #if defined(_ADDITIONAL_LIGHTS) || defined(_FORWARD_PLUS)
+                // Soft-stepped 3-band anime cel ramp (Genshin/Frieren smooth shadow transition)
+                half rawNdotL = dot(normalWS, mainLight.direction) * mainLight.shadowAttenuation;
+                half bandMid = smoothstep(-0.08h, 0.14h, rawNdotL);
+                half bandLit = smoothstep(0.28h, 0.44h, rawNdotL);
+
+                half3 shadowCol = albedo * _ShadowTint.rgb;
+                half3 midCol = albedo * lerp(_ShadowTint.rgb, mainLight.color, 0.68h) * 0.90h;
+                half3 highCol = albedo * mainLight.color * 1.12h;
+                half3 litCol = lerp(shadowCol, midCol, bandMid);
+                litCol = lerp(litCol, highCol, bandLit);
+
+                // Subtle sky ambient fill so shadows never turn muddy
+                litCol += albedo * SampleSH(normalWS) * 0.22h;
+
+                // Stylized anime specular highlight band (hair / gold / boots)
+                half3 halfDir = normalize(mainLight.direction + viewDirWS);
+                half ndoth = saturate(dot(normalWS, halfDir));
+                half specBand = smoothstep(0.45h, 0.58h, pow(ndoth, _SpecPower)) * bandMid * _SpecStrength;
+                litCol += _SpecColor.rgb * mainLight.color * specBand;
+
+                #if defined(_ADDITIONAL_LIGHTS) || defined(_CLUSTER_LIGHT_LOOP)
                 {
                     InputData inputData = (InputData)0;
                     inputData.positionWS = IN.positionWS;
@@ -114,17 +141,17 @@ Shader "MagicWorld/CharacterAnimeToon"
                         addSum += addLight.color * (addLight.distanceAttenuation * addLight.shadowAttenuation * toonBand * nightLightBoost);
                     LIGHT_LOOP_END
 
-                    litCol += _BaseColor.rgb * addSum;
+                    litCol += albedo * addSum;
                 }
                 #endif
 
-                // Rim Light na silhueta voltada para o sol
+                // Crisp anime rim light
                 half ndotv = saturate(dot(normalWS, viewDirWS));
                 half rimRaw = pow(1.0h - ndotv, _RimPower);
                 half sunMask = saturate(dot(normalWS, mainLight.direction) * 0.5h + 0.5h);
-                half rim = step(0.35h, rimRaw * sunMask) * _RimStrength;
+                half rim = smoothstep(0.28h, 0.45h, rimRaw * sunMask) * _RimStrength;
 
-                half nightEmissBoost = 1.0h + (half)_NightGlowFactor * 0.8h;
+                half nightEmissBoost = 1.0h + (half)_NightGlowFactor * 0.65h;
                 half3 finalCol = litCol + _RimColor.rgb * rim + _EmissionColor.rgb * nightEmissBoost;
 
                 finalCol = MixFog(finalCol, IN.fogFactor);
@@ -133,7 +160,7 @@ Shader "MagicWorld/CharacterAnimeToon"
             ENDHLSL
         }
 
-        // Pass 2: Outline Inverted Hull (Cull Front)
+        // Pass 2: Fine Stylized Inverted-Hull Outline
         Pass
         {
             Name "Outline"
@@ -150,8 +177,12 @@ Shader "MagicWorld/CharacterAnimeToon"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
                 half4 _BaseColor;
                 half4 _ShadowTint;
+                half4 _SpecColor;
+                half  _SpecStrength;
+                half  _SpecPower;
                 half4 _RimColor;
                 half  _RimPower;
                 half  _RimStrength;

@@ -21,10 +21,14 @@ namespace MagicWorld.Magic.Core
         public int SameElementStacks = 1;
         public FluxVisualArchetype VisualArchetype = FluxVisualArchetype.Beam;
 
-        // 3º Círculo: Catalisador Universal + 6 Cataclismos Triplos
+        // 3º Círculo: Catalisador Universal + 35 Cataclismos Triplos (+ identidades exclusivas de FLUX e PENTA)
         public MagicElement CatalystElement = MagicElement.None;
         public ThirdCircleCatalyst Catalyst = ThirdCircleCatalyst.None;
         public TripleCataclysm Cataclysm = TripleCataclysm.None;
+        public bool IsFluxTriple;
+        public string FluxTripleName;
+        public bool IsPentaTriple;
+        public string PentaTripleName;
 
         // Flags físicas oficiais
         public bool FreezesTarget;
@@ -79,6 +83,10 @@ namespace MagicWorld.Magic.Core
                 CatalystElement = CatalystElement,
                 Catalyst = Catalyst,
                 Cataclysm = Cataclysm,
+                IsFluxTriple = IsFluxTriple,
+                FluxTripleName = FluxTripleName,
+                IsPentaTriple = IsPentaTriple,
+                PentaTripleName = PentaTripleName,
                 FreezesTarget = FreezesTarget,
                 CreatesIce = CreatesIce,
                 CreatesMud = CreatesMud,
@@ -204,8 +212,8 @@ namespace MagicWorld.Magic.Core
             CircleCombineMode link01 = blueprint.GetLinkMode(0);
             CircleCombineMode link12 = blueprint.GetLinkMode(1);
 
-            // Caso A: Conector 0->1 é Gatilho ou Hospedeiro -> C0 é o corpo/portador primário e C1(..C2) é sub-receita
-            if (link01 == CircleCombineMode.OnHitTrigger || link01 == CircleCombineMode.Host)
+            // Caso A: Conector 0->1 é Gatilho -> C0 é o corpo primário e C1(..C2) é sub-receita no impacto
+            if (link01 == CircleCombineMode.OnHitTrigger)
             {
                 MagicElement e0 = blueprint.circles[0].element != MagicElement.None ? blueprint.circles[0].element : MagicElement.Ignis;
                 ResolvedElementProfile primary = GetBaseProfile(e0);
@@ -214,31 +222,42 @@ namespace MagicWorld.Magic.Core
                 SpellBlueprint subBp = new SpellBlueprint
                 {
                     outerTrigger = OuterRingTrigger.Clavis,
-                    combineMode = count >= 3 ? (link01 == CircleCombineMode.Host && link12 == CircleCombineMode.Fusion ? CircleCombineMode.Fusion : link12) : CircleCombineMode.Fusion
+                    combineMode = count >= 3 && link12 == CircleCombineMode.OnHitTrigger ? CircleCombineMode.OnHitTrigger : CircleCombineMode.Fusion
                 };
                 for (int i = 1; i < count; i++)
                     subBp.circles.Add(blueprint.circles[i].Clone());
 
                 ResolvedElementProfile subProf = Resolve(subBp);
-                float modeTax = link01 == CircleCombineMode.Host ? 1.05f : 0.90f;
-                primary.ManaCost = Mathf.Clamp(primary.ManaCost + subProf.ManaCost * modeTax, 10f, 100f);
+                primary.ManaCost = Mathf.Clamp(primary.ManaCost + subProf.ManaCost * 0.90f, 10f, 100f);
                 return primary;
             }
 
-            // Caso B: 3 círculos onde (C0 + C1) estão em Fusão/Empilhamento, mas C1->C2 é Gatilho ou Hospedeiro!
+            // Caso B: 3 círculos onde (C0 + C1) estão em Fusão/Empilhamento, mas C1->C2 é Gatilho!
             // Ex: (Aqua + Ventus = Glacies) -> [OnHitTrigger] -> Penta Gravis
-            if (count >= 3 && (link12 == CircleCombineMode.OnHitTrigger || link12 == CircleCombineMode.Host))
+            if (count >= 3 && link12 == CircleCombineMode.OnHitTrigger)
             {
                 ResolvedElementProfile fusedPrimary = ResolveFusedRange(blueprint.circles, 0, 2);
                 MagicElement e2 = blueprint.circles[2].element != MagicElement.None ? blueprint.circles[2].element : MagicElement.Ignis;
                 ResolvedElementProfile tailProf = GetBaseProfile(e2);
-                float tailTax = link12 == CircleCombineMode.Host ? 1.05f : 0.90f;
-                fusedPrimary.ManaCost = Mathf.Clamp(fusedPrimary.ManaCost + tailProf.ManaCost * tailTax, 10f, 100f);
+                fusedPrimary.ManaCost = Mathf.Clamp(fusedPrimary.ManaCost + tailProf.ManaCost * 0.90f, 10f, 100f);
                 return fusedPrimary;
             }
 
             // Caso C: Fusão / Empilhamento completo de todos os círculos (2 ou 3 círculos em Fusion)
-            return ResolveFusedRange(blueprint.circles, 0, count);
+            ResolvedElementProfile fused = ResolveFusedRange(blueprint.circles, 0, count);
+            if (fused.IsCataclysm && fused.Cataclysm != TripleCataclysm.Doom)
+            {
+                if (blueprint.circles[0].shape == InvocationShape.Trias &&
+                    blueprint.circles[0].effectMode == SpellEffectMode.Flux)
+                {
+                    FluxTripleRegistry.ApplyFluxIdentityToProfile(fused);
+                }
+                else if (blueprint.circles[0].shape == InvocationShape.Penta)
+                {
+                    PentaTripleRegistry.ApplyPentaIdentityToProfile(fused);
+                }
+            }
+            return fused;
         }
 
         public static ResolvedElementProfile ResolveFusedRange(IReadOnlyList<MagicCircleData> circles, int startIndex, int count)
@@ -292,6 +311,30 @@ namespace MagicWorld.Magic.Core
             else
             {
                 profile = GetBaseProfile(first != MagicElement.None ? first : MagicElement.Ignis);
+                if (first == MagicElement.Umbra && sameElementCount >= 3)
+                {
+                    // COMBINAÇÃO SECRETA 6-6-6 (Umbra + Umbra + Umbra): MAGIA PROIBIDA DOOM!
+                    profile.Cataclysm = TripleCataclysm.Doom;
+                    profile.SameElementStacks = sameElementCount;
+                    profile.DialectWord = "DOOM";
+                    profile.DisplayName = "DOOM (Magia Proibida)";
+                    profile.PrimaryColor = new Color(0.88f, 0.06f, 0.14f);
+                    profile.EmissiveColor = profile.PrimaryColor * 3.8f;
+                    profile.BaseDamage = 68f;
+                    profile.VoxelExplosionRadius = 6.5f;
+                    profile.ScaleMultiplier = 2.6f;
+                    profile.ManaCost = 99.5f; // Consome 100% da barra de MP (tolerância float de 0.5 MP)
+                    profile.BreaksShields = true;
+                    profile.NegatesSpells = true;
+                    profile.SilencesTarget = true;
+                    profile.GroundsFlyingTargets = true;
+                    profile.PullsObjects = true;
+                    profile.BlindsTarget = true;
+                    profile.DrainsMana = true;
+                    profile.VisualArchetype = FluxVisualArchetype.Singularity;
+                    return profile;
+                }
+
                 if (sameElementCount > 1)
                 {
                     // Empilhamento do mesmo elemento (ex: Terra + Terra -> massa/escala/raio maiores!)
@@ -396,22 +439,55 @@ namespace MagicWorld.Magic.Core
             }
         }
 
+        private static int TriMask(MagicElement a, MagicElement b, MagicElement c)
+        {
+            return (1 << (int)a) | (1 << (int)b) | (1 << (int)c);
+        }
+
+        private static readonly Dictionary<int, TripleCataclysm> TripleMaskToCataclysm = new Dictionary<int, TripleCataclysm>(35)
+        {
+            // 6 Originais
+            { TriMask(MagicElement.Ignis, MagicElement.Terra, MagicElement.Gravis), TripleCataclysm.Cataclysmus },
+            { TriMask(MagicElement.Aqua, MagicElement.Ventus, MagicElement.Lux), TripleCataclysm.Aurora },
+            { TriMask(MagicElement.Ignis, MagicElement.Ventus, MagicElement.Lux), TripleCataclysm.Supernova },
+            { TriMask(MagicElement.Umbra, MagicElement.Gravis, MagicElement.Lux), TripleCataclysm.Singularis },
+            { TriMask(MagicElement.Aqua, MagicElement.Terra, MagicElement.Umbra), TripleCataclysm.Miasma },
+            { TriMask(MagicElement.Terra, MagicElement.Ventus, MagicElement.Gravis), TripleCataclysm.Monolith },
+            // 29 Complementares
+            { TriMask(MagicElement.Aqua, MagicElement.Ignis, MagicElement.Terra), TripleCataclysm.Caldera },
+            { TriMask(MagicElement.Aqua, MagicElement.Ignis, MagicElement.Ventus), TripleCataclysm.Tempestas },
+            { TriMask(MagicElement.Aqua, MagicElement.Ignis, MagicElement.Lux), TripleCataclysm.Mirage },
+            { TriMask(MagicElement.Aqua, MagicElement.Ignis, MagicElement.Umbra), TripleCataclysm.Sulfur },
+            { TriMask(MagicElement.Aqua, MagicElement.Ignis, MagicElement.Gravis), TripleCataclysm.Hydroflare },
+            { TriMask(MagicElement.Aqua, MagicElement.Terra, MagicElement.Ventus), TripleCataclysm.Avalanche },
+            { TriMask(MagicElement.Aqua, MagicElement.Terra, MagicElement.Lux), TripleCataclysm.Opalis },
+            { TriMask(MagicElement.Aqua, MagicElement.Terra, MagicElement.Gravis), TripleCataclysm.Tectonis },
+            { TriMask(MagicElement.Aqua, MagicElement.Ventus, MagicElement.Umbra), TripleCataclysm.Noxgelu },
+            { TriMask(MagicElement.Aqua, MagicElement.Ventus, MagicElement.Gravis), TripleCataclysm.Maelstrom },
+            { TriMask(MagicElement.Aqua, MagicElement.Lux, MagicElement.Umbra), TripleCataclysm.Styx },
+            { TriMask(MagicElement.Aqua, MagicElement.Lux, MagicElement.Gravis), TripleCataclysm.Tidalux },
+            { TriMask(MagicElement.Aqua, MagicElement.Umbra, MagicElement.Gravis), TripleCataclysm.Leviathan },
+            { TriMask(MagicElement.Ignis, MagicElement.Terra, MagicElement.Ventus), TripleCataclysm.Pyroclast },
+            { TriMask(MagicElement.Ignis, MagicElement.Terra, MagicElement.Lux), TripleCataclysm.Vitrifica },
+            { TriMask(MagicElement.Ignis, MagicElement.Terra, MagicElement.Umbra), TripleCataclysm.Tartarus },
+            { TriMask(MagicElement.Ignis, MagicElement.Ventus, MagicElement.Umbra), TripleCataclysm.Cineravortex },
+            { TriMask(MagicElement.Ignis, MagicElement.Ventus, MagicElement.Gravis), TripleCataclysm.Ignisfera },
+            { TriMask(MagicElement.Ignis, MagicElement.Lux, MagicElement.Umbra), TripleCataclysm.Coronam },
+            { TriMask(MagicElement.Ignis, MagicElement.Lux, MagicElement.Gravis), TripleCataclysm.Hypernova },
+            { TriMask(MagicElement.Ignis, MagicElement.Umbra, MagicElement.Gravis), TripleCataclysm.Oblivion },
+            { TriMask(MagicElement.Terra, MagicElement.Ventus, MagicElement.Lux), TripleCataclysm.Sirocco },
+            { TriMask(MagicElement.Terra, MagicElement.Ventus, MagicElement.Umbra), TripleCataclysm.Desolatio },
+            { TriMask(MagicElement.Terra, MagicElement.Lux, MagicElement.Umbra), TripleCataclysm.Obsilux },
+            { TriMask(MagicElement.Terra, MagicElement.Lux, MagicElement.Gravis), TripleCataclysm.Astralith },
+            { TriMask(MagicElement.Terra, MagicElement.Umbra, MagicElement.Gravis), TripleCataclysm.Erebus },
+            { TriMask(MagicElement.Ventus, MagicElement.Lux, MagicElement.Umbra), TripleCataclysm.Noxfulgur },
+            { TriMask(MagicElement.Ventus, MagicElement.Lux, MagicElement.Gravis), TripleCataclysm.Aetherstorm },
+            { TriMask(MagicElement.Ventus, MagicElement.Umbra, MagicElement.Gravis), TripleCataclysm.Voidstorm }
+        };
+
         public static TripleCataclysm ResolveTripleCataclysm(MagicElement a, MagicElement b, MagicElement c)
         {
-            int mask = (1 << (int)a) | (1 << (int)b) | (1 << (int)c);
-            if (mask == ((1 << (int)MagicElement.Ignis) | (1 << (int)MagicElement.Terra) | (1 << (int)MagicElement.Gravis)))
-                return TripleCataclysm.Cataclysmus;
-            if (mask == ((1 << (int)MagicElement.Aqua) | (1 << (int)MagicElement.Ventus) | (1 << (int)MagicElement.Lux)))
-                return TripleCataclysm.Aurora;
-            if (mask == ((1 << (int)MagicElement.Ignis) | (1 << (int)MagicElement.Ventus) | (1 << (int)MagicElement.Lux)))
-                return TripleCataclysm.Supernova;
-            if (mask == ((1 << (int)MagicElement.Umbra) | (1 << (int)MagicElement.Gravis) | (1 << (int)MagicElement.Lux)))
-                return TripleCataclysm.Singularis;
-            if (mask == ((1 << (int)MagicElement.Aqua) | (1 << (int)MagicElement.Terra) | (1 << (int)MagicElement.Umbra)))
-                return TripleCataclysm.Miasma;
-            if (mask == ((1 << (int)MagicElement.Terra) | (1 << (int)MagicElement.Ventus) | (1 << (int)MagicElement.Gravis)))
-                return TripleCataclysm.Monolith;
-            return TripleCataclysm.None;
+            return TripleMaskToCataclysm.TryGetValue(TriMask(a, b, c), out TripleCataclysm cat) ? cat : TripleCataclysm.None;
         }
 
         private static void ApplyThirdCircleCatalystAndCataclysm(ResolvedElementProfile p, MagicElement a, MagicElement b, MagicElement third)
@@ -422,32 +498,13 @@ namespace MagicWorld.Magic.Core
 
             switch (p.Catalyst)
             {
-                case ThirdCircleCatalyst.Volatile:
-                    p.BaseDamage *= 1.18f;
-                    break;
-                case ThirdCircleCatalyst.Spread:
-                    p.VoxelExplosionRadius *= 1.50f;
-                    break;
-                case ThirdCircleCatalyst.Colossal:
-                    p.ScaleMultiplier *= 1.45f;
-                    p.HighStructureDurability = true;
-                    break;
-                case ThirdCircleCatalyst.Cyclonic:
-                    p.BaseSpeed *= 1.35f;
-                    p.PushesTargets = true;
-                    break;
-                case ThirdCircleCatalyst.Refractory:
-                    p.PiercesWalls = true;
-                    p.SplitsOnCast = true;
-                    break;
-                case ThirdCircleCatalyst.Cursed:
-                    p.DrainsMana = true;
-                    p.SilencesTarget = true;
-                    break;
-                case ThirdCircleCatalyst.Collapse:
-                    p.PullsObjects = true;
-                    p.PreImpactPull = true;
-                    break;
+                case ThirdCircleCatalyst.Volatile:   p.BaseDamage *= 1.18f; break;
+                case ThirdCircleCatalyst.Spread:     p.VoxelExplosionRadius *= 1.50f; break;
+                case ThirdCircleCatalyst.Colossal:   p.ScaleMultiplier *= 1.45f; p.HighStructureDurability = true; break;
+                case ThirdCircleCatalyst.Cyclonic:   p.BaseSpeed *= 1.35f; p.PushesTargets = true; break;
+                case ThirdCircleCatalyst.Refractory: p.PiercesWalls = true; p.SplitsOnCast = true; break;
+                case ThirdCircleCatalyst.Cursed:     p.DrainsMana = true; p.SilencesTarget = true; break;
+                case ThirdCircleCatalyst.Collapse:   p.PullsObjects = true; p.PreImpactPull = true; break;
             }
 
             if (p.Cataclysm != TripleCataclysm.None)
@@ -455,46 +512,47 @@ namespace MagicWorld.Magic.Core
                 p.ScaleMultiplier = Mathf.Max(p.ScaleMultiplier, 1.55f);
                 p.BaseDamage *= 1.22f;
                 p.ManaCost = Mathf.Clamp(p.ManaCost + 12f, 36f, 80f);
+                p.DialectWord = p.Cataclysm.ToString();
+
                 switch (p.Cataclysm)
                 {
-                    case TripleCataclysm.Cataclysmus:
-                        p.DialectWord = "Cataclysmus";
-                        p.DisplayName = "Cataclysmus (Meteoros de Magma)";
-                        p.CreatesMagma = true;
-                        break;
-                    case TripleCataclysm.Aurora:
-                        p.DialectWord = "Aurora";
-                        p.DisplayName = "Aurora (Tempestade Glacial)";
-                        p.FreezesTarget = true;
-                        p.CreatesIce = true;
-                        break;
-                    case TripleCataclysm.Supernova:
-                        p.DialectWord = "Supernova";
-                        p.DisplayName = "Supernova (Explosão Solar)";
-                        p.BlindsTarget = true;
-                        p.PushesTargets = true;
-                        break;
-                    case TripleCataclysm.Singularis:
-                        p.DialectWord = "Singularis";
-                        p.DisplayName = "Singularis (Eclipse Abissal)";
-                        p.PullsObjects = true;
-                        p.NegatesSpells = true;
-                        p.BlindsTarget = true;
-                        break;
-                    case TripleCataclysm.Miasma:
-                        p.DialectWord = "Miasma";
-                        p.DisplayName = "Miasma (Pântano Ácido)";
-                        p.CreatesMud = true;
-                        p.CorrodesBlocks = true;
-                        p.GroundsFlyingTargets = true;
-                        break;
-                    case TripleCataclysm.Monolith:
-                        p.DialectWord = "Monolith";
-                        p.DisplayName = "Monolith (Tornado de Rochas)";
-                        p.BreaksShields = true;
-                        p.PullsObjects = true;
-                        break;
+                    case TripleCataclysm.Cataclysmus:  p.DisplayName = "Cataclysmus (Meteoros de Magma)"; p.CreatesMagma = true; break;
+                    case TripleCataclysm.Aurora:       p.DisplayName = "Aurora (Tempestade Glacial)"; p.FreezesTarget = true; p.CreatesIce = true; break;
+                    case TripleCataclysm.Supernova:    p.DisplayName = "Supernova (Explosão Solar)"; p.BlindsTarget = true; p.PushesTargets = true; p.PrimaryColor = new Color(1.00f, 0.68f, 0.14f); break;
+                    case TripleCataclysm.Singularis:   p.DisplayName = "Singularis (Eclipse Abissal)"; p.PullsObjects = true; p.NegatesSpells = true; p.BlindsTarget = true; p.PrimaryColor = new Color(0.52f, 0.14f, 0.96f); break;
+                    case TripleCataclysm.Miasma:       p.DisplayName = "Miasma (Pântano Ácido)"; p.CreatesMud = true; p.CorrodesBlocks = true; p.GroundsFlyingTargets = true; break;
+                    case TripleCataclysm.Monolith:     p.DisplayName = "Monolith (Tornado de Rochas)"; p.BreaksShields = true; p.PullsObjects = true; break;
+                    case TripleCataclysm.Caldera:      p.DisplayName = "Caldera (Gêiser Vulcânico)"; p.CreatesMagma = true; p.ObscuresVision = true; p.PrimaryColor = new Color(1f, 0.45f, 0.15f); break;
+                    case TripleCataclysm.Tempestas:    p.DisplayName = "Tempestas (Tufão Escaldante)"; p.PushesTargets = true; p.ObscuresVision = true; p.PrimaryColor = new Color(0.95f, 0.78f, 0.65f); break;
+                    case TripleCataclysm.Mirage:       p.DisplayName = "Mirage (Refração Solar)"; p.BlindsTarget = true; p.SplitsOnCast = true; p.PrimaryColor = new Color(0.85f, 0.98f, 1f); break;
+                    case TripleCataclysm.Sulfur:       p.DisplayName = "Sulfur (Névoa de Enxofre)"; p.UnquenchableManaBurn = true; p.CorrodesBlocks = true; p.PrimaryColor = new Color(0.68f, 0.85f, 0.12f); break;
+                    case TripleCataclysm.Hydroflare:   p.DisplayName = "Hydroflare (Colapso Hidrotermal)"; p.PullsObjects = true; p.ObscuresVision = true; p.PrimaryColor = new Color(0.35f, 0.85f, 1f); break;
+                    case TripleCataclysm.Avalanche:    p.DisplayName = "Avalanche (Avalanche Glacial)"; p.FreezesTarget = true; p.GroundsFlyingTargets = true; p.PrimaryColor = new Color(0.72f, 0.92f, 1f); break;
+                    case TripleCataclysm.Opalis:       p.DisplayName = "Opalis (Recife de Cristal)"; p.ReflectsProjectiles = true; p.HighStructureDurability = true; p.PrimaryColor = new Color(0.55f, 1f, 0.95f); break;
+                    case TripleCataclysm.Tectonis:     p.DisplayName = "Tectonis (Fossa Abissal)"; p.GroundsFlyingTargets = true; p.CreatesMud = true; p.BreaksShields = true; p.PrimaryColor = new Color(0.18f, 0.48f, 0.82f); break;
+                    case TripleCataclysm.Noxgelu:      p.DisplayName = "Noxgelu (Nevasca Sombria)"; p.FreezesTarget = true; p.SilencesTarget = true; p.BlindsTarget = true; p.PrimaryColor = new Color(0.45f, 0.35f, 0.95f); break;
+                    case TripleCataclysm.Maelstrom:    p.DisplayName = "Maelstrom (Redemoinho Oceânico)"; p.PullsObjects = true; p.GroundsFlyingTargets = true; p.PrimaryColor = new Color(0.12f, 0.65f, 0.95f); break;
+                    case TripleCataclysm.Styx:         p.DisplayName = "Styx (Maré do Eclipse)"; p.NegatesSpells = true; p.DrainsMana = true; p.PrimaryColor = new Color(0.42f, 0.25f, 0.78f); break;
+                    case TripleCataclysm.Tidalux:      p.DisplayName = "Tidalux (Maré Pulsar)"; p.EmitsRhythmicPulses = true; p.PushesTargets = true; p.PrimaryColor = new Color(0.55f, 0.92f, 1f); break;
+                    case TripleCataclysm.Leviathan:    p.DisplayName = "Leviathan (Abismo Devorador)"; p.PullsObjects = true; p.GroundsFlyingTargets = true; p.DrainsMana = true; p.PrimaryColor = new Color(0.10f, 0.18f, 0.65f); break;
+                    case TripleCataclysm.Pyroclast:    p.DisplayName = "Pyroclast (Nuvem Piroclástica)"; p.PushesTargets = true; p.BlindsTarget = true; p.CreatesMagma = true; p.PrimaryColor = new Color(1f, 0.35f, 0.08f); break;
+                    case TripleCataclysm.Vitrifica:    p.DisplayName = "Vitrifica (Forja Solar)"; p.PiercesWalls = true; p.CreatesMagma = true; p.PrimaryColor = new Color(1f, 0.86f, 0.35f); break;
+                    case TripleCataclysm.Tartarus:     p.DisplayName = "Tartarus (Fenda de Obsidiana)"; p.BreaksShields = true; p.UnquenchableManaBurn = true; p.CreatesMagma = true; p.PrimaryColor = new Color(0.85f, 0.14f, 0.32f); break;
+                    case TripleCataclysm.Cineravortex: p.DisplayName = "Cineravortex (Tornado Chama Negra)"; p.UnquenchableManaBurn = true; p.SilencesTarget = true; p.PrimaryColor = new Color(0.75f, 0.08f, 0.35f); break;
+                    case TripleCataclysm.Ignisfera:    p.DisplayName = "Ignisfera (Vórtice Estelar)"; p.PullsObjects = true; p.PushesTargets = true; p.PrimaryColor = new Color(1f, 0.55f, 0.12f); break;
+                    case TripleCataclysm.Coronam:      p.DisplayName = "Coronam (Eclipse de Chamas Negras)"; p.NegatesSpells = true; p.UnquenchableManaBurn = true; p.PrimaryColor = new Color(0.28f, 0.04f, 0.44f); break;
+                    case TripleCataclysm.Hypernova:    p.DisplayName = "Hypernova (Estrela Colapsante)"; p.PullsObjects = true; p.BlindsTarget = true; p.PrimaryColor = new Color(0.56f, 0.88f, 1.00f); break;
+                    case TripleCataclysm.Oblivion:     p.DisplayName = "Oblivion (Buraco Negro Ígneo)"; p.PullsObjects = true; p.UnquenchableManaBurn = true; p.PrimaryColor = new Color(0.92f, 0.12f, 0.52f); break;
+                    case TripleCataclysm.Sirocco:      p.DisplayName = "Sirocco (Tempestade Elétrica Areia)"; p.ChainLightning = true; p.BlindsTarget = true; p.PrimaryColor = new Color(0.95f, 0.82f, 0.42f); break;
+                    case TripleCataclysm.Desolatio:    p.DisplayName = "Desolatio (Tempestade Obsidiana)"; p.BreaksShields = true; p.SilencesTarget = true; p.BlindsTarget = true; p.PrimaryColor = new Color(0.42f, 0.18f, 0.62f); break;
+                    case TripleCataclysm.Obsilux:      p.DisplayName = "Obsilux (Selo Prismático Sombrio)"; p.NegatesSpells = true; p.ReflectsProjectiles = true; p.PrimaryColor = new Color(0.72f, 0.52f, 1f); break;
+                    case TripleCataclysm.Astralith:    p.DisplayName = "Astralith (Meteoro de Cristal)"; p.PullsObjects = true; p.BreaksShields = true; p.PrimaryColor = new Color(0.55f, 0.98f, 1f); break;
+                    case TripleCataclysm.Erebus:       p.DisplayName = "Erebus (Colapso de Obsidiana)"; p.PullsObjects = true; p.BreaksShields = true; p.GroundsFlyingTargets = true; p.PrimaryColor = new Color(0.32f, 0.10f, 0.55f); break;
+                    case TripleCataclysm.Noxfulgur:    p.DisplayName = "Noxfulgur (Relâmpago do Eclipse)"; p.ChainLightning = true; p.NegatesSpells = true; p.SilencesTarget = true; p.PrimaryColor = new Color(0.58f, 0.42f, 1f); break;
+                    case TripleCataclysm.Aetherstorm:  p.DisplayName = "Aetherstorm (Tornado de Relâmpagos)"; p.ChainLightning = true; p.PullsObjects = true; p.PrimaryColor = new Color(0.42f, 0.82f, 1f); break;
+                    case TripleCataclysm.Voidstorm:    p.DisplayName = "Voidstorm (Furacão do Vazio)"; p.PullsObjects = true; p.SilencesTarget = true; p.DrainsMana = true; p.PrimaryColor = new Color(0.45f, 0.18f, 0.95f); break;
                 }
+                p.EmissiveColor = p.PrimaryColor * 3.8f;
             }
             else if (p.Catalyst != ThirdCircleCatalyst.None)
             {

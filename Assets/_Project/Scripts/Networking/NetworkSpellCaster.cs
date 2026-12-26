@@ -22,17 +22,26 @@ namespace MagicWorld.Networking
         [Networked] private TickTimer AtelierCooldownTimer { get; set; }
         [Networked] private TickTimer PrimaryCooldownTimer { get; set; }
         [Networked] private TickTimer SecondaryCooldownTimer { get; set; }
+        [Networked] private TickTimer DoomCooldownTimer { get; set; }
+
+        public const float DoomForbiddenCooldownSeconds = 25.0f;
 
         private NetworkCombatant _combatant;
         private NetworkMagePlayer _magePlayer;
         private AtelierGraphExecutor _graphExecutor;
         private ModularSpellExecutor _modularExecutor;
+        private ElementalPrimaryAttackController _primaryController;
         private LocalSpellAuthority _localAuthority;
         private CombatantIdentity _identity;
 
         private string _hostArmedBlueprintJson;
         private int _castSequence;
         private float _localCooldownUntil;
+        private float _localDoomCooldownUntil;
+        private float _lastPrimaryChannelRpcTime;
+        private bool _lastPrimaryChannelRpcActive;
+
+        public ElementalPrimaryAttackController PrimaryController => _primaryController;
 
         /// <summary>
         /// Cooldown escalado pela complexidade da magia (1 círculo = 0.60s, 2 círculos = 1.10s, 3 círculos = 1.75s).
@@ -56,6 +65,8 @@ namespace MagicWorld.Networking
             _graphExecutor = GetComponent<AtelierGraphExecutor>();
             _modularExecutor = GetComponent<ModularSpellExecutor>();
             if (_modularExecutor == null) _modularExecutor = gameObject.AddComponent<ModularSpellExecutor>();
+            _primaryController = GetComponent<ElementalPrimaryAttackController>();
+            if (_primaryController == null) _primaryController = gameObject.AddComponent<ElementalPrimaryAttackController>();
             _localAuthority = GetComponent<LocalSpellAuthority>();
             _identity = GetComponent<CombatantIdentity>();
         }
@@ -87,16 +98,24 @@ namespace MagicWorld.Networking
             Vector3 dir = aimDir.sqrMagnitude > 0.001f ? aimDir.normalized : transform.forward;
             Debug.Log($"[NetworkSpellCaster] Recebido pedido de conjuracao: {blueprint.PrimaryCircle.element}/{blueprint.PrimaryCircle.shape}/{blueprint.PrimaryCircle.trajectory} ({blueprint.outerTrigger}) | Online={NetworkAuthorityContext.IsOnline} | HasStateAuth={HasStateAuthority}");
 
+            bool isDoom = blueprint.IsDoomForbidden();
             bool isValidNetworked = Object != null && Object.IsValid && Runner != null && Runner.IsRunning;
             if (!isValidNetworked)
             {
                 // Fallback offline / teste direto sem Runner (respeita cooldown escalado localmente)
+                if (isDoom && Time.time < _localDoomCooldownUntil)
+                {
+                    float rem = Mathf.Ceil(_localDoomCooldownUntil - Time.time);
+                    MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast($"DOOM EM RECARGA ({rem:0}s)", new Color(0.95f, 0.22f, 0.28f), 1.6f);
+                    return false;
+                }
                 if (Time.time < _localCooldownUntil)
                 {
                     Debug.LogWarning("[NetworkSpellCaster] Bloqueado offline: magia em cooldown.");
                     return false;
                 }
                 _localCooldownUntil = Time.time + ComputeCastCooldown(blueprint);
+                if (isDoom) _localDoomCooldownUntil = Time.time + DoomForbiddenCooldownSeconds;
                 ExecuteModularLocally(netBp, origin, aimPoint, dir);
                 return true;
             }
@@ -144,8 +163,20 @@ namespace MagicWorld.Networking
             }
 
             ResolvedElementProfile profile = ElementalFusionResolver.Resolve(bp);
+            bool isDoomCast = profile.Cataclysm == TripleCataclysm.Doom;
+            if (isDoomCast && Runner != null && !DoomCooldownTimer.ExpiredOrNotRunning(Runner))
+            {
+                float rem = DoomCooldownTimer.RemainingTime(Runner) ?? 0f;
+                if (HasInputAuthority)
+                    MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast($"DOOM EM RECARGA ({Mathf.Ceil(rem):0}s)", new Color(0.95f, 0.22f, 0.28f), 1.6f);
+                Debug.LogWarning($"[NetworkSpellCaster] Bloqueado no Host: DOOM em recarga ({rem:0.0}s).");
+                return;
+            }
+
             if (!_combatant.TryConsumeManaOnHost(profile.ManaCost))
             {
+                if (isDoomCast && HasInputAuthority)
+                    MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("DOOM EXIGE 100% DE MANA!", new Color(1f, 0.25f, 0.30f), 1.6f);
                 Debug.LogWarning($"[NetworkSpellCaster] Bloqueado no Host: MP insuficiente ({_combatant.CurrentMP:0.0} / {profile.ManaCost:0.0}).");
                 return;
             }
@@ -165,6 +196,8 @@ namespace MagicWorld.Networking
             if (Runner != null)
             {
                 AtelierCooldownTimer = TickTimer.CreateFromSeconds(Runner, ComputeCastCooldown(bp));
+                if (isDoomCast)
+                    DoomCooldownTimer = TickTimer.CreateFromSeconds(Runner, DoomForbiddenCooldownSeconds);
                 if (Runner.GameMode == GameMode.Single)
                 {
                     ExecuteModularLocally(netBp, safeOrigin, aimPoint, safeDir);
@@ -500,6 +533,103 @@ namespace MagicWorld.Networking
             if (graph.IsEmpty) return;
             _magePlayer?.TriggerCastAnimation();
             _graphExecutor.ExecuteGraph(graph, _identity, castOrigin, aimDir, aimPoint);
+        }
+
+        public MagicElement CyclePrimaryElement()
+        {
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            MagicElement next = _primaryController.CycleElement(1);
+            if (Object != null && Object.IsValid && Runner != null && Runner.IsRunning && HasStateAuthority && Runner.GameMode != GameMode.Single)
+                RPC_SyncPrimaryElementIndex(_primaryController.SelectedIndex);
+            return next;
+        }
+
+        public void HandlePrimaryFireFromFUN(bool isHeld, bool wasPressed, bool wasReleased, Vector3 origin, Vector3 dir, Vector3 aimPt, float dt)
+        {
+            if (!HasStateAuthority || _combatant == null || _combatant.IsDead) return;
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            _primaryController.HandlePrimaryInput(isHeld, wasPressed, wasReleased, origin, dir, aimPt, dt);
+        }
+
+        public void NotifyPrimaryChannelState(bool active, MagicElement elem, Vector3 endPos)
+        {
+            if (Object == null || !Object.IsValid || Runner == null || !Runner.IsRunning || !HasStateAuthority || Runner.GameMode == GameMode.Single)
+                return;
+            if (active && _lastPrimaryChannelRpcActive && Time.time - _lastPrimaryChannelRpcTime < 0.12f)
+                return;
+            _lastPrimaryChannelRpcActive = active;
+            _lastPrimaryChannelRpcTime = Time.time;
+            RPC_PrimaryChannelState(active, (byte)elem, endPos);
+        }
+
+        public void BroadcastPrimaryTerraSpike(Vector3 pos, Vector3 euler, float width, float height)
+        {
+            if (Object != null && Object.IsValid && Runner != null && Runner.IsRunning && HasStateAuthority && Runner.GameMode != GameMode.Single)
+                RPC_PrimaryTerraSpike(pos, euler, width, height);
+            else
+                _primaryController?.SpawnTerraGiantSpikeLocal(pos, euler, width, height);
+        }
+
+        public void BroadcastPrimaryUmbraOrb(Vector3 origin, Vector3 dir)
+        {
+            if (Object != null && Object.IsValid && Runner != null && Runner.IsRunning && HasStateAuthority && Runner.GameMode != GameMode.Single)
+                RPC_PrimaryUmbraOrb(origin, dir);
+            else
+                _primaryController?.SpawnUmbraBlackoutOrbLocal(origin, dir);
+        }
+
+        public void BroadcastPrimaryGravisBoulderThrow(Vector3 startPos, Vector3 dir)
+        {
+            if (Object != null && Object.IsValid && Runner != null && Runner.IsRunning && HasStateAuthority && Runner.GameMode != GameMode.Single)
+                RPC_PrimaryGravisBoulderThrow(startPos, dir);
+            else
+                _primaryController?.SpawnThrownGravisBoulderLocal(startPos, dir);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_SyncPrimaryElementIndex(int index)
+        {
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            _primaryController.SetSelectedIndexLocal(index);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_PrimaryChannelState(NetworkBool active, byte elemByte, Vector3 endPos)
+        {
+            if (HasStateAuthority) return;
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            _primaryController.ApplyRemoteChannelVisual((bool)active, (MagicElement)elemByte, endPos);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_PrimaryTerraSpike(Vector3 pos, Vector3 euler, float width, float height)
+        {
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            _magePlayer?.TriggerCastAnimation();
+            _primaryController.SpawnTerraGiantSpikeLocal(pos, euler, width, height);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_PrimaryUmbraOrb(Vector3 origin, Vector3 dir)
+        {
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            _magePlayer?.TriggerCastAnimation();
+            _primaryController.SpawnUmbraBlackoutOrbLocal(origin, dir);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_PrimaryGravisBoulderThrow(Vector3 startPos, Vector3 dir)
+        {
+            if (_primaryController == null)
+                _primaryController = GetComponent<ElementalPrimaryAttackController>() ?? gameObject.AddComponent<ElementalPrimaryAttackController>();
+            _magePlayer?.TriggerCastAnimation();
+            _primaryController.SpawnThrownGravisBoulderLocal(startPos, dir);
         }
 
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

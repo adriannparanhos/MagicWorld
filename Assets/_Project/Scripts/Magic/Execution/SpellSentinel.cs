@@ -156,9 +156,16 @@ namespace MagicWorld.Magic.Execution
             if (_elapsed >= _lifeTime)
             {
                 if (_circle.effectMode == SpellEffectMode.Fragor)
+                {
                     DetonateSentinel(4.5f, 0.95f);
+                }
                 else
+                {
+                    _exploded = true;
+                    ElementalEndExplosionVfx.Spawn(_profile, transform.position + Vector3.up * 0.6f, baseScale: 0.92f);
+                    SpellAudioLibrary.PlayImpact(_profile, transform.position);
                     Destroy(gameObject);
+                }
                 return;
             }
 

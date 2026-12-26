@@ -29,15 +29,48 @@ namespace MagicWorld.Combat
         private AudioClip _impactClip;
         private float _volume;
         private bool _hasImpacted;
+        private bool _telekinesisHeld;
 
         public GameObject OwnerObject => _ownerObject;
+        public bool IsTelekinesisHeld => _telekinesisHeld;
         public Vector3 CurrentVelocity => _rigidbody != null ? _rigidbody.linearVelocity : transform.forward;
         public int ProjectileId => _projectileId;
         public int PowerLevel => _powerLevel;
         public CombatantIdentity OwnerIdentity => _ownerIdentity;
         public Fusion.PlayerRef CasterRef => _casterRef;
         public Vector3 CurrentPosition => transform.position;
-        public bool IsClashActive => !_hasImpacted && gameObject.activeInHierarchy;
+        public bool IsClashActive => !_hasImpacted && !_telekinesisHeld && gameObject.activeInHierarchy;
+
+        public void SetTelekinesisHeld(bool held)
+        {
+            _telekinesisHeld = held;
+            if (held)
+            {
+                _lifeRemaining = Mathf.Max(_lifeRemaining, 6.0f);
+                if (_rigidbody != null) _rigidbody.linearVelocity = Vector3.zero;
+            }
+        }
+
+        public void ReleaseTelekinesisThrow(Vector3 direction, float throwSpeed, CombatantIdentity newOwner, Fusion.PlayerRef newCasterRef)
+        {
+            _telekinesisHeld = false;
+            if (_hasImpacted || _rigidbody == null) return;
+            Vector3 dir = direction.sqrMagnitude > 0.001f ? direction.normalized : transform.forward;
+            float speed = Mathf.Max(throwSpeed, 34f);
+            _rigidbody.linearVelocity = dir * speed;
+            transform.rotation = Quaternion.LookRotation(dir);
+            _lifeRemaining = 4.5f;
+            _powerLevel = Mathf.Max(_powerLevel + 1, 2);
+            _damage = Mathf.Max(_damage * 1.25f, 22f);
+            _casterRef = newCasterRef;
+            if (newOwner != null)
+            {
+                _ownerIdentity = newOwner;
+                _ownerObject = newOwner.gameObject;
+                _attackerId = newOwner.PlayerId;
+                _attackerTeam = newOwner.TeamId;
+            }
+        }
 
         public void ReducePowerFromClash(int newPowerLevel, float damageRatio)
         {
@@ -154,10 +187,14 @@ namespace MagicWorld.Combat
 
         private void Update()
         {
-            if (_hasImpacted) return;
+            if (_hasImpacted || _telekinesisHeld) return;
             _lifeRemaining -= Time.deltaTime;
             if (_lifeRemaining <= 0f)
             {
+                _hasImpacted = true;
+                var fireProf = MagicWorld.Magic.Core.ElementalFusionResolver.GetBaseProfile(MagicWorld.Magic.Core.MagicElement.Ignis);
+                MagicWorld.Magic.Visuals.ElementalEndExplosionVfx.Spawn(fireProf, transform.position, baseScale: 0.78f);
+                if (_impactClip != null) AudioController.PlayClip3D(_impactClip, transform.position, _volume * 0.7f);
                 ReleaseOrDestroy();
             }
         }
@@ -193,7 +230,7 @@ namespace MagicWorld.Combat
 
         private void OnTriggerEnter(Collider other)
         {
-            if (_hasImpacted || other == null)
+            if (_hasImpacted || _telekinesisHeld || other == null)
             {
                 return;
             }
@@ -231,6 +268,13 @@ namespace MagicWorld.Combat
             _hasImpacted = true;
 
             Vector3 hitPoint = SafeClosestPoint(other, transform.position);
+
+            // LMB Fireball (Ignis) interage com VALLUM inimigo e CARCER (quebra CARCER de Ventus!)
+            MagicWorld.Magic.Execution.QuadraVallumBehaviour hitVallum = other.GetComponentInParent<MagicWorld.Magic.Execution.QuadraVallumBehaviour>();
+            if (hitVallum != null && !hitVallum.IsBroken && hitVallum.Owner != _ownerIdentity)
+                hitVallum.AbsorbHit(_damage, hitPoint);
+            MagicWorld.Magic.Execution.QuadraCarcerBehaviour.NotifyHitNearPosition(
+                hitPoint, 1.8f, _ownerIdentity, MagicWorld.Magic.Core.MagicElement.Ignis, null, _damage, null);
             Fusion.NetworkObject ownerNetObj = _ownerObject != null ? _ownerObject.GetComponent<Fusion.NetworkObject>() : null;
             bool isOwnerAuthority = !MagicWorld.Networking.NetworkAuthorityContext.IsOnline ||
                                     (ownerNetObj != null && ownerNetObj.IsValid && ownerNetObj.HasStateAuthority) ||

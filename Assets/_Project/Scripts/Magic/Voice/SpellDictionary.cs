@@ -118,6 +118,14 @@ namespace MagicWorld.Magic.Voice
             string norm = NormalizeKey(rawTranscript);
             if (string.IsNullOrEmpty(norm) || norm == "unk") return false;
 
+            // 0. Easter Egg Secreto: Magia Proibida "DOOM" (sem precisar registrar no dicionário!)
+            if (norm == "doom" || norm == "perdicao" || (allowFuzzy && (norm == "dum" || norm == "duum")))
+            {
+                matchedName = "DOOM";
+                blueprint = SpellBlueprint.CreateDoomBlueprint();
+                return true;
+            }
+
             // 1. Match exato (ou frase contendo o nome exato da magia)
             for (int i = 0; i < _entries.Count; i++)
             {
@@ -220,6 +228,13 @@ namespace MagicWorld.Magic.Voice
             StringBuilder sb = new StringBuilder();
             sb.Append('[');
             HashSet<string> unique = new HashSet<string>();
+            // Easter Egg Secreto sempre presente na gramática do Vosk
+            string[] builtIns = { "doom", "perdicao" };
+            for (int i = 0; i < builtIns.Length; i++)
+            {
+                if (unique.Add(builtIns[i]))
+                    sb.Append('"').Append(builtIns[i]).Append("\", ");
+            }
             for (int i = 0; i < _entries.Count; i++)
             {
                 string norm = NormalizeKey(_entries[i].customName);

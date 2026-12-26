@@ -13,8 +13,11 @@ namespace MagicWorld.Magic.Visuals
         // ==================== 0. IMPACTO / EXPLOSÃO + CÚPULA DE CHOQUE ====================
         public static void SpawnImpactExplosion(ResolvedElementProfile prof, Vector3 pos, float scale = 1.0f, bool withShockwaveDome = false)
         {
-            // Pilha de Impacto Anime em 5 Camadas (Flash + Luz + Cúpula HDR + 2 Anéis de Choque + Pilar pro Céu + Faíscas + Pós-efeito + Post-FX Punch)
-            AnimeImpactFX.SpawnFiveLayerExplosion(prof, pos, scale, isHeavyOrFusion: withShockwaveDome || (prof != null && prof.IsFusion));
+            // Sistema Modular de Explosão Elemental (7 Elementos + 21 Fusões + 6 Cataclismos, Bloom calibrado, ZERO material cloning)
+            ElementalEndExplosionVfx.Spawn(
+                prof, pos, baseScale: scale,
+                isFragorOrMuta: withShockwaveDome,
+                triggerImpactFrameAndShake: withShockwaveDome || (prof != null && prof.IsCataclysm));
 
             ElementVisualStyle style = ElementVisualStyle.FromProfile(prof);
             SpellVfxLibrary lib = SpellVfxLibrary.Load();
@@ -44,49 +47,63 @@ namespace MagicWorld.Magic.Visuals
                 GameObject shockRoot = new GameObject($"FragorShockwave_{prof.DialectWord}");
                 shockRoot.transform.position = pos;
 
-                // Cúpula translúcida de choque expandindo (VFX_Arcane_Dome + ArcaneVfxScroll Fresnel)
-                Mesh domeMesh = lib != null ? lib.arcaneDomeMesh : null;
-                Material domeMat = style.CreateArcaneScrollMaterial(
-                    style.OuterColor, Color.white, additive: true, alpha: 0.42f,
-                    scrollX: 0.4f, scrollY: -1.8f, fresnelPower: 2.6f, fresnelIntensity: 1.6f, centerAlpha: 0.14f, hdrClamp: 2.0f);
-                GameObject dome = domeMesh != null
-                    ? CreateCustomMeshObject(shockRoot.transform, "ShockDome_Arcane", domeMesh, domeMat, Vector3.zero, Quaternion.identity, Vector3.one)
-                    : CreateMeshNoCollider(shockRoot.transform, "ShockDome", PrimitiveType.Sphere, Vector3.zero, Vector3.one, Quaternion.identity, domeMat);
-                float domeNorm = domeMesh != null ? GetNormalizedMeshScale(domeMesh, 1.0f) : 1.0f;
-                dome.AddComponent<ExpandingShockwave>().Configure(0.45f * scale * domeNorm, 4.4f * scale * domeNorm, 0.42f, fadeRenderer: true);
-
-                // Anel horizontal de pressão (VFX_Shockwave_Ring)
+                // Anéis horizontais rápidos de onda de choque (ZERO cúpula/esfera sólida opaca tampando o impacto!)
                 Mesh ringMesh = lib != null ? lib.shockwaveRingMesh : null;
                 if (ringMesh != null)
                 {
                     Material ringMat = style.CreateArcaneScrollMaterial(
-                        style.OuterColor, Color.white, additive: true, alpha: 0.85f,
-                        scrollX: 0.6f, scrollY: -2.2f, fresnelPower: 1.8f, fresnelIntensity: 1.0f, centerAlpha: 0.85f, hdrClamp: 2.0f, edgeFadeBottom: 0.05f, edgeFadeTop: 0.05f);
-                    GameObject rObj = CreateCustomMeshObject(shockRoot.transform, "ImpactShockwaveRing", ringMesh, ringMat, Vector3.up * 0.1f, Quaternion.identity, Vector3.one);
+                        style.OuterColor, Color.white, additive: true, alpha: 0.82f,
+                        scrollX: 0.6f, scrollY: -2.2f, fresnelPower: 1.8f, fresnelIntensity: 1.0f, centerAlpha: 0.72f, hdrClamp: 2.0f, edgeFadeBottom: 0.05f, edgeFadeTop: 0.05f);
+                    GameObject rObj = CreateCustomMeshObject(shockRoot.transform, "ImpactShockwaveRing", ringMesh, ringMat, Vector3.up * 0.14f, Quaternion.identity, Vector3.one);
                     float rNorm = GetNormalizedMeshScale(ringMesh, 1.0f);
-                    rObj.AddComponent<ExpandingShockwave>().Configure(0.25f * scale * rNorm, 3.2f * scale * rNorm, 0.36f, fadeRenderer: true);
+                    rObj.AddComponent<ExpandingShockwave>().Configure(0.35f * scale * rNorm, 4.4f * scale * rNorm, 0.38f, fadeRenderer: true);
+
+                    GameObject rObj2 = CreateCustomMeshObject(shockRoot.transform, "ImpactShockwaveRingUpper", ringMesh, ringMat, Vector3.up * 0.55f, Quaternion.Euler(14f, 45f, -12f), Vector3.one);
+                    rObj2.AddComponent<ExpandingShockwave>().Configure(0.25f * scale * rNorm, 3.3f * scale * rNorm, 0.30f, fadeRenderer: true);
                 }
                 else
                 {
-                    GameObject ring = AddRunicRing(shockRoot.transform, 1.0f, 0.16f, style.CoreColor, style, 220f, additive: true, alpha: 0.85f);
-                    ring.AddComponent<ExpandingShockwave>().Configure(0.5f * scale, 5.2f * scale, 0.38f);
+                    GameObject ring = AddRunicRing(shockRoot.transform, 1.0f, 0.20f, style.CoreColor, style, 220f, additive: true, alpha: 0.85f);
+                    ring.AddComponent<ExpandingShockwave>().Configure(0.5f * scale, 5.8f * scale, 0.38f);
                 }
 
-                // Cone de impacto explosivo (VFX_Impact_Cone)
-                Mesh coneMesh = lib != null ? lib.impactConeMesh : null;
-                if (coneMesh != null)
+                // Pluma de poeira / fumaça volumétrica + faíscas subindo da cratera
+                GameObject smokePlume = new GameObject("ShockwaveDustPlume");
+                smokePlume.SetActive(false);
+                smokePlume.transform.SetParent(shockRoot.transform, false);
+                smokePlume.transform.localPosition = Vector3.up * 0.25f;
+                ParticleSystem sps = smokePlume.AddComponent<ParticleSystem>();
+                var sm = sps.main;
+                sm.playOnAwake = false;
+                sm.loop = false;
+                sm.duration = 0.4f;
+                sm.simulationSpace = ParticleSystemSimulationSpace.World;
+                sm.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.35f);
+                sm.startSpeed = new ParticleSystem.MinMaxCurve(3.8f * scale, 8.8f * scale);
+                sm.startSize = new ParticleSystem.MinMaxCurve(0.85f * scale, 2.05f * scale);
+                sm.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                sm.startColor = new Color(0.24f, 0.20f, 0.18f, 0.62f);
+                sm.gravityModifier = -0.18f;
+                sm.maxParticles = 32;
+                var sem = sps.emission;
+                sem.rateOverTime = 0f;
+                sem.SetBursts(new[] { new ParticleSystem.Burst(0f, 22) });
+                var ssh = sps.shape;
+                ssh.shapeType = ParticleSystemShapeType.Cone;
+                ssh.angle = 38f;
+                ssh.radius = 0.8f * scale;
+                var spsr = smokePlume.GetComponent<ParticleSystemRenderer>();
+                if (spsr != null)
                 {
-                    Material coneMat = style.CreateArcaneScrollMaterial(
-                        style.OuterColor, Color.white, additive: true, alpha: 0.82f,
-                        scrollX: 0.4f, scrollY: -3.2f, fresnelPower: 2.0f, fresnelIntensity: 1.3f, centerAlpha: 0.65f, hdrClamp: 2.1f);
-                    GameObject coneObj = CreateCustomMeshObject(shockRoot.transform, "ImpactBurstCone", coneMesh, coneMat, Vector3.zero, Quaternion.identity, Vector3.one);
-                    float cNorm = GetNormalizedMeshScale(coneMesh, 1.0f);
-                    coneObj.AddComponent<ExpandingShockwave>().Configure(0.35f * scale * cNorm, 2.2f * scale * cNorm, 0.34f, fadeRenderer: true);
-                    coneObj.AddComponent<SpellPartAnimator>().Configure(new Vector3(0f, 480f, 0f), 0f, 0f);
+                    spsr.sharedMaterial = SpellElementFlyweight.GetSharedSmokeMaterial();
+                    spsr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    spsr.receiveShadows = false;
                 }
+                smokePlume.SetActive(true);
+                sps.Play(true);
 
                 AddPointLight(shockRoot.transform, style, 1.15f);
-                if (Application.isPlaying) Object.Destroy(shockRoot, 0.75f);
+                if (Application.isPlaying) Object.Destroy(shockRoot, 1.65f);
             }
         }
 
@@ -112,16 +129,16 @@ namespace MagicWorld.Magic.Visuals
         }
 
         // ==================== 1. MINI-CÍRCULO DE OMBRO (SALVA DE ZOLTRAAK / PULSUS) ====================
-        public static GameObject SpawnShoulderMiniCircle(ResolvedElementProfile prof, Vector3 pos, Vector3 dir, float life = 0.75f)
+        public static GameObject SpawnShoulderMiniCircle(ResolvedElementProfile prof, Vector3 pos, Vector3 dir, float life = 0.85f, float radius = 0.46f, float intensity = 2.15f)
         {
-            ElementVisualStyle style = ElementVisualStyle.FromProfile(prof);
-            GameObject root = new GameObject($"MiniCircle_{prof.DialectWord}");
+            GameObject root = new GameObject($"MiniCircle_Zoltraak_{prof?.DialectWord ?? "Arcane"}");
             root.transform.position = pos;
             root.transform.rotation = Quaternion.LookRotation(dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.forward, Vector3.up);
 
-            BuildMagicCircleDisc(root.transform, style, radius: 0.38f, lineWidth: 0.024f, spinSpeed: 340f);
-            root.AddComponent<ScalePunchAndFade>().Configure(targetScale: 1.0f, punchPeak: 1.28f, punchTime: 0.09f, totalLife: life);
-            if (Application.isPlaying) Object.Destroy(root, life + 0.05f);
+            Color elemCol = LuminousAoECircleBuilder.ResolveExactElementColor(prof);
+            LuminousAoECircleBuilder.CreateZoltraakBloomCircle(root.transform, "ZoltraakRoseBloom", radius, elemCol, intensity: intensity);
+            root.AddComponent<ScalePunchAndFade>().Configure(targetScale: 1.0f, punchPeak: 1.15f, punchTime: 0.09f, totalLife: life);
+            if (Application.isPlaying) Object.Destroy(root, life + 0.06f);
             return root;
         }
 

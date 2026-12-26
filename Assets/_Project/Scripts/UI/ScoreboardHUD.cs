@@ -88,8 +88,10 @@ namespace MagicWorld.UI
         {
             if (_topScoreBar == null) return;
             bool grimoireOpen = GrimoirePageController.Instance != null && GrimoirePageController.Instance.IsOpen;
-            bool tabHeld = !grimoireOpen && Keyboard.current != null && Keyboard.current.tabKey.isPressed;
-            bool show = tabHeld && !IsVictoryVisible;
+            // TAB agora alterna o elemento base do LMB; Placar fica em [P] ou [`] para não piscar ao trocar de elemento!
+            bool scoreKeyHeld = !grimoireOpen && Keyboard.current != null &&
+                                (Keyboard.current.pKey.isPressed || Keyboard.current.backquoteKey.isPressed);
+            bool show = scoreKeyHeld && !IsVictoryVisible;
             if (_topScoreBar.activeSelf != show)
             {
                 _topScoreBar.SetActive(show);

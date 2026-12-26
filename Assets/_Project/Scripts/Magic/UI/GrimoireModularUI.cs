@@ -167,10 +167,10 @@ namespace MagicWorld.Magic.UI
             // 2. Formas (4)
             MenuUIHelpers.CreateLabel(_panelRoot.transform, "FORMA / CÍRCULO (4):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);
             GameObject shapeRow = MenuUIHelpers.CreateRow(_panelRoot.transform, 34f, 5f);
-            AddShapeBtn(shapeRow.transform, InvocationShape.Orbis, "○ Orbis");
             AddShapeBtn(shapeRow.transform, InvocationShape.Trias, "△ Trias");
             AddShapeBtn(shapeRow.transform, InvocationShape.Penta, "☆ Penta");
             AddShapeBtn(shapeRow.transform, InvocationShape.Quadra, "□ Quadra");
+            AddShapeBtn(shapeRow.transform, InvocationShape.Custos, "♜ Custos");
 
             // 3. Trajetórias (5)
             MenuUIHelpers.CreateLabel(_panelRoot.transform, "TRAJETÓRIA (5):", 14f, MenuUIHelpers.SoftText, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, 20f);

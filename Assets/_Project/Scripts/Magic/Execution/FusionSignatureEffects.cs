@@ -23,6 +23,38 @@ namespace MagicWorld.Magic.Execution
         private static readonly Queue<GameObject> RayPool = new Queue<GameObject>(32);
         private static readonly Queue<ObsidianSpikeHazard> SpikePool = new Queue<ObsidianSpikeHazard>(24);
 
+        private static Material _sharedSingularityVoidMat;
+        private static Material _sharedMonolithRockMat;
+        private static MaterialPropertyBlock _sharedCataclysmMpb;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetCataclysmStatics()
+        {
+            _sharedSingularityVoidMat = null;
+            _sharedMonolithRockMat = null;
+            _sharedCataclysmMpb = null;
+        }
+
+        private static Material GetSharedSingularityVoidMaterial()
+        {
+            if (_sharedSingularityVoidMat == null)
+            {
+                Shader singShader = Shader.Find("Custom/MagicWorld/SingularityCore") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                _sharedSingularityVoidMat = new Material(singShader) { name = "MAT_SharedSingularisCore", enableInstancing = true };
+            }
+            return _sharedSingularityVoidMat;
+        }
+
+        private static Material GetSharedMonolithRockMaterial()
+        {
+            if (_sharedMonolithRockMat == null)
+            {
+                Shader rockShader = Shader.Find("Custom/MagicWorld/StylizedSolidSpell") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                _sharedMonolithRockMat = new Material(rockShader) { name = "MAT_SharedMonolithRock", enableInstancing = true };
+            }
+            return _sharedMonolithRockMat;
+        }
+
         /// <summary>
         /// Spawna telegrafia ambiental épica ao redor do conjurador durante os 2s de cast de um Cataclismo Triplo.
         /// Retorna o GameObject raiz (destruído ao fim/interrupção do cast) e restaura atmosfera automaticamente.
@@ -124,7 +156,6 @@ namespace MagicWorld.Magic.Execution
             if (prof.Fusion == ElementalFusion.Arena)
             {
                 ChanneledBeamController.InterruptForOwner(target);
-                QuadraProjectorBehaviour.InterruptForOwner(target);
                 if (targetMage != null) targetMage.RequestApplyBlind(1.25f);
             }
 
@@ -232,8 +263,13 @@ namespace MagicWorld.Magic.Execution
                     executor.StartCoroutine(CataclysmusMeteorShowerRoutine(pos, prof, owner, executor));
                     break;
 
-                case TripleCataclysm.Aurora: // Tempestade Glacial Refratária (6 raios cristalinos)
-                    FireRefractionStar(pos, prof, owner, executor, rayCount: 6, dmgMult: 0.38f);
+                case TripleCataclysm.Aurora: // Tempestade Glacial Refratária (6 raios cristalinos + círculos celestes prismáticos)
+                    GameObject auroraCircles = new GameObject("Cataclysm_AuroraSkyCircles");
+                    auroraCircles.transform.position = pos;
+                    LuminousAoECircleBuilder.CreateStackedRitualSkyCircles(auroraCircles.transform, "AuroraStackedCircles", 4.5f, new Color(0.28f, 0.96f, 1.0f), tiers: 4, heightStep: 5.0f, intensity: 3.5f);
+                    Object.Destroy(auroraCircles, 3.2f);
+                    FireRefractionStar(pos, prof, owner, executor, rayCount: 6, dmgMult: 0.38f, range: 20f);
+                    AnimeImpactFX.TriggerAnimeImpactFrame(3, 0.85f);
                     break;
 
                 case TripleCataclysm.Supernova: // Sol gigante crescendo -> 3 ondas de choque (16m) + 8 raios solares (24m)
@@ -251,51 +287,337 @@ namespace MagicWorld.Magic.Execution
                 case TripleCataclysm.Monolith: // Tornado de 8 Monolitos gigantes (13m) fechando em espiral -> colisão sísmica no centro!
                     executor.StartCoroutine(MonolithCataclysmRoutine(pos, prof, owner, executor));
                     break;
+
+                // ==================== 29 CATACLISMOS COMPLEMENTARES ====================
+                case TripleCataclysm.Caldera:
+                    executor.StartCoroutine(ColossalGeyserFieldRoutine(pos, prof, owner, executor, geyserCount: 3, radius: 10.5f, duration: 4.5f, poolCol: new Color(0.85f, 0.25f, 0.05f, 0.75f), geyserCol: new Color(1f, 0.72f, 0.35f, 0.78f), grounds: false, drains: false));
+                    break;
+                case TripleCataclysm.Sulfur:
+                    executor.StartCoroutine(ColossalGeyserFieldRoutine(pos, prof, owner, executor, geyserCount: 4, radius: 10.0f, duration: 4.5f, poolCol: new Color(0.45f, 0.55f, 0.06f, 0.75f), geyserCol: new Color(0.75f, 0.92f, 0.14f, 0.72f), grounds: false, drains: true));
+                    break;
+                case TripleCataclysm.Tartarus:
+                    SpawnObsidianSpikes(pos, prof, owner, executor, count: 5, scaleMult: 1.65f);
+                    executor.StartCoroutine(MultiAftershockSequenceRoutine(pos, prof, owner, executor, waves: 2, radius: 9.5f, interval: 0.45f, shatterBarriers: true));
+                    break;
+                case TripleCataclysm.Vitrifica:
+                    executor.StartCoroutine(MultiAftershockSequenceRoutine(pos, prof, owner, executor, waves: 3, radius: 9.0f, interval: 0.38f, shatterBarriers: false));
+                    break;
+                case TripleCataclysm.Coronam:
+                    ShatterNearbyEnemyBarriers(pos, 12f, owner);
+                    executor.StartCoroutine(MultiAftershockSequenceRoutine(pos, prof, owner, executor, waves: 2, radius: 11.0f, interval: 0.42f, shatterBarriers: true));
+                    break;
+                case TripleCataclysm.Erebus:
+                    GravityWellField.ApplyImplosionImpulse(pos, 12f, 16f, owner);
+                    SpawnObsidianSpikes(pos, prof, owner, executor, count: 6, scaleMult: 1.8f);
+                    ShatterNearbyEnemyBarriers(pos, 12f, owner);
+                    break;
+
+                case TripleCataclysm.Tempestas:
+                case TripleCataclysm.Pyroclast:
+                case TripleCataclysm.Cineravortex:
+                case TripleCataclysm.Ignisfera:
+                case TripleCataclysm.Maelstrom:
+                case TripleCataclysm.Noxgelu:
+                case TripleCataclysm.Sirocco:
+                case TripleCataclysm.Desolatio:
+                case TripleCataclysm.Aetherstorm:
+                case TripleCataclysm.Voidstorm:
+                    executor.StartCoroutine(ColossalVortexStormRoutine(pos, prof, owner, executor));
+                    break;
+
+                case TripleCataclysm.Mirage:
+                case TripleCataclysm.Opalis:
+                case TripleCataclysm.Obsilux:
+                case TripleCataclysm.Astralith:
+                case TripleCataclysm.Noxfulgur:
+                    executor.StartCoroutine(CrystalRefractionCataclysmRoutine(pos, prof, owner, executor));
+                    break;
+
+                case TripleCataclysm.Hypernova:
+                case TripleCataclysm.Hydroflare:
+                    executor.StartCoroutine(DysonSupernovaCataclysmRoutine(pos, prof, owner, executor));
+                    break;
+
+                case TripleCataclysm.Oblivion:
+                case TripleCataclysm.Leviathan:
+                    executor.StartCoroutine(AbyssalCollapseCataclysmRoutine(pos, prof, owner, executor));
+                    break;
+
+                case TripleCataclysm.Avalanche:
+                case TripleCataclysm.Tectonis:
+                case TripleCataclysm.Styx:
+                case TripleCataclysm.Tidalux:
+                    executor.StartCoroutine(TidalSeismicSurgeRoutine(pos, prof, owner, executor));
+                    break;
+            }
+        }
+
+        private static IEnumerator ColossalGeyserFieldRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor,
+            int geyserCount, float radius, float duration, Color poolCol, Color geyserCol, bool grounds, bool drains)
+        {
+            Vector3 groundPos = center;
+            if (Physics.Raycast(center + Vector3.up * 3f, Vector3.down, out RaycastHit hit, 12f, ~0, QueryTriggerInteraction.Ignore))
+                groundPos = hit.point;
+
+            GameObject root = new GameObject($"Cataclysm_{prof.Cataclysm}");
+            root.transform.position = groundPos;
+
+            Fusion.PlayerRef ownerRef = Fusion.PlayerRef.None;
+            if (owner != null)
+            {
+                Fusion.NetworkObject no = owner.GetComponent<Fusion.NetworkObject>();
+                if (no != null && no.IsValid)
+                    ownerRef = no.StateAuthority != Fusion.PlayerRef.None ? no.StateAuthority : no.InputAuthority;
+            }
+            bool isLava = prof != null && prof.CreatesMagma;
+            EnvironmentalReactionHub.SpawnGroundLiquidPatch(
+                groundPos, radius * 0.78f,
+                isLava ? MagicWorld.World.SurfaceState.Molten : MagicWorld.World.SurfaceState.Muddy,
+                MagicWorld.World.MagicFluidSimulationManager.DefaultFluidLifetime,
+                overrideBase: poolCol, overrideEdge: geyserCol, owner: owner, ownerRef: ownerRef);
+
+            // Névoa densa rasteira + vapores tóxicos/vulcânicos borbulhando sobre o fluido 3D real (ZERO cilindros sólidos!)
+            Color mistMain = new Color(poolCol.r, poolCol.g, poolCol.b, 0.56f);
+            Color mistHighlight = new Color(geyserCol.r, geyserCol.g, geyserCol.b, 0.42f);
+            SpawnToxicOrVolcanicMistCloud(root.transform, radius * 0.82f, mistMain, mistHighlight, isVolcanic: isLava);
+
+            float elapsed = 0f, tick = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                tick -= Time.deltaTime;
+
+                if (tick <= 0f && executor != null && executor.gameObject.activeInHierarchy)
+                {
+                    tick = 0.55f;
+                    executor.ApplyAreaEffectAuthoritative(groundPos, radius, prof, owner, prof.BaseDamage * 0.25f);
+                    if (grounds || drains)
+                    {
+                        int hits = Physics.OverlapSphereNonAlloc(groundPos + Vector3.up * 3f, radius, OverlapBuf, ~0, QueryTriggerInteraction.Ignore);
+                        for (int i = 0; i < hits; i++)
+                        {
+                            CombatantIdentity cid = OverlapBuf[i] != null ? OverlapBuf[i].GetComponentInParent<CombatantIdentity>() : null;
+                            if (cid == null || cid == owner) continue;
+                            if (grounds) cid.GetComponent<NetworkMagePlayer>()?.RequestForceGroundFlight(24f);
+                            if (drains) cid.GetComponent<NetworkCombatant>()?.TryConsumeManaOnHost(9f);
+                        }
+                    }
+                }
+                yield return null;
+            }
+            Object.Destroy(root);
+        }
+
+        private static IEnumerator MultiAftershockSequenceRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor,
+            int waves, float radius, float interval, bool shatterBarriers)
+        {
+            for (int w = 0; w < waves; w++)
+            {
+                yield return new WaitForSeconds(interval);
+                if (executor == null || !executor.gameObject.activeInHierarchy) yield break;
+                SpellVisualAssembler.SpawnImpactExplosion(prof, center, scale: 1.6f + w * 0.3f, withShockwaveDome: true);
+                SpellAudioLibrary.PlayImpact(prof, center);
+                if (shatterBarriers) ShatterNearbyEnemyBarriers(center, radius, owner);
+                executor.ApplyAreaEffectAuthoritative(center, radius + w * 1.5f, prof, owner, prof.BaseDamage * 0.45f);
+            }
+        }
+
+        private static IEnumerator ColossalVortexStormRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
+        {
+            GameObject root = new GameObject($"CataclysmTornado_{prof.Cataclysm}");
+            root.transform.position = center;
+
+            PentaSpec spec = PentaTripleRegistry.ResolveForAnyPenta(prof, prof.BaseElement);
+            var runtime = root.AddComponent<PentaFluxArchetypeRuntime>();
+            runtime.Configure(FluxVisualArchetype.Vortex);
+            var parts = TornadoVisualBuilder.BuildTornado(root.transform, prof, spec, baseRadius: 8.5f, addGroundCircle: true);
+            runtime.SetTornadoParts(parts);
+
+            const float dur = 3.2f;
+            const float dissipateDur = 0.90f;
+            float elapsed = 0f, tick = 0f;
+            bool startedDissipate = false;
+            while (elapsed < dur + dissipateDur)
+            {
+                float dt = Time.deltaTime;
+                elapsed += dt;
+                tick -= dt;
+                if (!startedDissipate && elapsed >= dur)
+                {
+                    startedDissipate = true;
+                    runtime.BeginDissipation(dissipateDur);
+                }
+                runtime.TickVisual(dt);
+
+                if (!startedDissipate && tick <= 0f && executor != null && executor.gameObject.activeInHierarchy)
+                {
+                    tick = 0.42f;
+                    if (prof.PullsObjects) GravityWellField.ApplyImplosionImpulse(center + Vector3.up * 2f, 14.5f, 18f, owner, affectOwner: true);
+                    if (prof.BreaksShields) ShatterNearbyEnemyBarriers(center, 11f, owner);
+                    if (prof.ChainLightning) FireRefractionStar(center + Vector3.up * 2f, prof, owner, executor, rayCount: 4, dmgMult: 0.25f, range: 16f);
+                    executor.ApplyAreaEffectAuthoritative(center, 12.0f, prof, owner, prof.BaseDamage * 0.24f);
+                }
+                yield return null;
+            }
+
+            if (executor != null && executor.gameObject.activeInHierarchy)
+            {
+                SpellAudioLibrary.PlayImpact(prof, center);
+                executor.ApplyAreaEffectAuthoritative(center, 13.0f, prof, owner, prof.BaseDamage * 0.45f);
+            }
+            Object.Destroy(root);
+        }
+
+        private static IEnumerator CrystalRefractionCataclysmRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
+        {
+            if (prof.NegatesSpells) ShatterNearbyEnemyBarriers(center, 12f, owner);
+            SpawnObsidianSpikes(center, prof, owner, executor, count: 6, scaleMult: 1.5f);
+            FireRefractionStar(center + Vector3.up * 0.8f, prof, owner, executor, rayCount: 6, dmgMult: 0.42f, range: 22f);
+
+            yield return new WaitForSeconds(0.45f);
+            if (executor == null || !executor.gameObject.activeInHierarchy) yield break;
+            SpellVisualAssembler.SpawnImpactExplosion(prof, center, scale: 1.9f, withShockwaveDome: true);
+            FireRefractionStar(center + Vector3.up * 1.4f, prof, owner, executor, rayCount: 6, dmgMult: 0.35f, range: 22f);
+            executor.ApplyAreaEffectAuthoritative(center, 11.5f, prof, owner, prof.BaseDamage * 0.50f);
+        }
+
+        private static IEnumerator DysonSupernovaCataclysmRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
+        {
+            GameObject root = new GameObject($"CataclysmDysonStar_{prof.Cataclysm}");
+            root.transform.position = center;
+
+            PentaSpec spec = PentaTripleRegistry.ResolveForAnyPenta(prof, prof.BaseElement);
+            var parts = CollapsingStarVisualBuilder.BuildCollapsingStar(
+                root.transform, prof, spec, null,
+                baseRadius: 9.2f,
+                hoverHeight: 8.5f,
+                addGroundCircle: false,
+                compactMode: false,
+                owner: owner);
+
+            Vector3 corePos = center + Vector3.up * 8.5f;
+            float t = 0f;
+            while (t < 2.4f)
+            {
+                t += 0.3f;
+                GravityWellField.ApplyImplosionImpulse(corePos, 24.0f, 18f, owner, affectOwner: true);
+                if (executor != null && executor.gameObject.activeInHierarchy)
+                    executor.ApplyAreaEffectAuthoritative(center, 15.0f, prof, owner, prof.BaseDamage * 0.16f);
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            // Ruptura da Contenção Dyson -> 14 placas explodem em 3D + Supernova sincronizada com o dano final!
+            float breachDur = CollapsingStarDynamicAnimator.DefaultSupernovaCollapseDuration;
+            parts.Animator?.BeginDissipation(breachDur);
+            yield return new WaitForSeconds(breachDur * 0.54f);
+
+            if (executor != null && executor.gameObject.activeInHierarchy)
+            {
+                SpellAudioLibrary.PlayImpact(prof, corePos);
+                executor.ApplyAreaEffectAuthoritative(center, 16.5f, prof, owner, prof.BaseDamage * 0.90f);
+            }
+
+            yield return new WaitForSeconds(breachDur * 0.48f + 0.15f);
+            Object.Destroy(root);
+        }
+
+        private static IEnumerator AbyssalCollapseCataclysmRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
+        {
+            Vector3 corePos = center + Vector3.up * 9.5f;
+            GameObject root = new GameObject($"CataclysmAbyssalSingularity_{prof.Cataclysm}");
+            root.transform.position = corePos;
+
+            PentaSpec spec = PentaTripleRegistry.ResolveForAnyPenta(prof, prof.BaseElement);
+            var parts = SingularityVisualBuilder.BuildSingularity(
+                root.transform, prof, spec, baseRadius: 8.8f, hoverHeight: 0f, addGroundCircle: false, compactMode: false);
+
+            float t = 0f;
+            while (t < 3.15f)
+            {
+                t += 0.3f;
+                GravityWellField.ApplyImplosionImpulse(corePos, 26.0f, 22f, owner, affectOwner: true);
+                if (executor != null && executor.gameObject.activeInHierarchy)
+                    executor.ApplyAreaEffectAuthoritative(center, 16.0f, prof, owner, prof.BaseDamage * 0.18f);
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            // Colapso implosivo + Onda de Choque Gravitacional sincronizada com o dano final!
+            float collapseDur = SingularityDynamicAnimator.DefaultCollapseDuration;
+            parts.DynamicAnimator?.BeginCollapse(collapseDur);
+            yield return new WaitForSeconds(collapseDur * SingularityDynamicAnimator.CollapseSnapRatio);
+
+            if (executor != null && executor.gameObject.activeInHierarchy)
+            {
+                SpellAudioLibrary.PlayImpact(prof, corePos);
+                GravityWellField.ApplyImplosionImpulse(corePos, 16.0f, 22f, owner, affectOwner: true);
+                executor.ApplyAreaEffectAuthoritative(center, 14.5f, prof, owner, prof.BaseDamage * 0.85f);
+            }
+
+            yield return new WaitForSeconds(collapseDur * (1f - SingularityDynamicAnimator.CollapseSnapRatio));
+            Object.Destroy(root);
+        }
+
+        private static IEnumerator TidalSeismicSurgeRoutine(
+            Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
+        {
+            for (int wave = 0; wave < 4; wave++)
+            {
+                if (executor == null || !executor.gameObject.activeInHierarchy) yield break;
+                float r = 7.0f + wave * 2.5f;
+                SpellVisualAssembler.SpawnImpactExplosion(prof, center, scale: 1.3f + wave * 0.25f, withShockwaveDome: wave == 3);
+                SpellAudioLibrary.PlayImpact(prof, center);
+                if (prof.NegatesSpells || prof.BreaksShields) ShatterNearbyEnemyBarriers(center, r, owner);
+                executor.ApplyAreaEffectAuthoritative(center, r, prof, owner, prof.BaseDamage * 0.30f);
+
+                int hits = Physics.OverlapSphereNonAlloc(center, r, OverlapBuf, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < hits; i++)
+                {
+                    CombatantIdentity cid = OverlapBuf[i] != null ? OverlapBuf[i].GetComponentInParent<CombatantIdentity>() : null;
+                    if (cid == null || cid == owner) continue;
+                    NetworkMagePlayer mage = cid.GetComponent<NetworkMagePlayer>();
+                    if (mage != null)
+                    {
+                        if (prof.GroundsFlyingTargets) mage.RequestForceGroundFlight(26f);
+                        if (wave == 0 && (prof.Cataclysm == TripleCataclysm.Avalanche || prof.Cataclysm == TripleCataclysm.Tectonis))
+                            mage.RequestApplyStun(1.0f);
+                    }
+                }
+                yield return new WaitForSeconds(0.38f);
             }
         }
 
         private static IEnumerator SupernovaCataclysmRoutine(
             Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
         {
-            Vector3 sunCenter = center + Vector3.up * 3.5f;
+            Vector3 sunCenter = center + Vector3.up * 2.5f;
             GameObject root = new GameObject("Cataclysm_Supernova");
             root.transform.position = sunCenter;
 
-            Material addMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
-            GameObject sunCore = CreateVfxPrimitive(root.transform, "SupernovaSun", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.6f, addMat, new Color(4.5f, 3.6f, 1.2f, 0.95f));
-            GameObject ringA = CreateVfxPrimitive(root.transform, "SolarRingA", PrimitiveType.Cylinder, Vector3.zero, new Vector3(1.5f, 0.06f, 1.5f), addMat, new Color(4.0f, 1.8f, 0.2f, 0.85f));
-            GameObject ringB = CreateVfxPrimitive(root.transform, "SolarRingB", PrimitiveType.Cylinder, Vector3.zero, new Vector3(1.5f, 0.06f, 1.5f), addMat, new Color(3.2f, 3.2f, 2.0f, 0.85f));
-            ringA.transform.localRotation = Quaternion.Euler(28f, 0f, 15f);
-            ringB.transform.localRotation = Quaternion.Euler(-35f, 45f, 65f);
+            // Círculos solares empilhados no céu + anéis de onda de choque (ZERO esfera sólida tampando a espada!)
+            LuminousAoECircleBuilder.CreateStackedRitualSkyCircles(root.transform, "SupernovaSkyCircles", 7.0f, new Color(1.0f, 0.72f, 0.14f), tiers: 5, heightStep: 5.5f, intensity: 3.4f);
 
-            // Fase 1: Sol crescendo rapidamente (0.45s) enquanto puxa levemente o ar ao redor
-            float t = 0f;
-            const float chargeDur = 0.45f;
-            while (t < chargeDur)
-            {
-                t += Time.deltaTime;
-                float p = Mathf.Clamp01(t / chargeDur);
-                float coreScale = Mathf.Lerp(0.8f, 7.2f, p * p);
-                sunCore.transform.localScale = Vector3.one * coreScale;
-                ringA.transform.localScale = new Vector3(coreScale * 1.6f, 0.08f, coreScale * 1.6f);
-                ringB.transform.localScale = new Vector3(coreScale * 1.5f, 0.08f, coreScale * 1.5f);
-                ringA.transform.Rotate(0f, 480f * Time.deltaTime, 0f, Space.Self);
-                ringB.transform.Rotate(0f, -520f * Time.deltaTime, 0f, Space.Self);
-                yield return null;
-            }
+            // Fase 1: 2 Anéis solares convergentes preparando o pulso de choque (0.32s)
+            AnimeImpactFX.SpawnFlightMachRing(center + Vector3.up * 0.4f, Vector3.up, new Color(2.6f, 1.5f, 0.25f), 4.5f);
+            yield return new WaitForSeconds(0.32f);
 
-            // Fase 2: 3 Ondas de Choque Solares gigantes (até 16m) + 8 Raios Perfurantes (24m)
+            // Fase 2: 3 Ondas de Choque Solares gigantes (até 18m) + 8 Raios Perfurantes (28m) + plumas de fogo
             for (int wave = 0; wave < 3; wave++)
             {
                 if (executor == null || !executor.gameObject.activeInHierarchy) break;
 
-                float radius = 10f + wave * 3.0f; // 10m -> 13m -> 16m
-                SpellVisualAssembler.SpawnImpactExplosion(prof, sunCenter, scale: 2.0f + wave * 0.35f, withShockwaveDome: true);
+                float radius = 11.5f + wave * 3.5f; // 11.5m -> 15m -> 18.5m
+                SpellVisualAssembler.SpawnImpactExplosion(prof, center + Vector3.up * 0.35f, scale: 1.85f + wave * 0.32f, withShockwaveDome: true);
                 SpellAudioLibrary.PlayImpact(prof, sunCenter);
-                ArcaneCombatUtils.SpawnBurst(sunCenter, radius * 0.75f, new Color(1.0f, 0.85f, 0.25f), null);
+                AnimeImpactFX.SpawnFlightMachRing(center + Vector3.up * 0.3f, Vector3.up, new Color(2.8f, 1.85f, 0.35f), radius * 0.65f);
 
                 if (wave == 0)
-                    FireRefractionStar(sunCenter, prof, owner, executor, rayCount: 8, dmgMult: 0.45f, range: 24f);
+                    FireRefractionStar(sunCenter, prof, owner, executor, rayCount: 8, dmgMult: 0.45f, range: 28f);
 
                 executor.ApplyAreaEffectAuthoritative(center, radius, prof, owner, prof.BaseDamage * (wave == 0 ? 0.60f : 0.35f));
 
@@ -314,39 +636,24 @@ namespace MagicWorld.Magic.Execution
                     }
                 }
 
-                float shrink = Mathf.Lerp(7.2f, 2.5f, (wave + 1) / 3f);
-                sunCore.transform.localScale = Vector3.one * shrink;
-                yield return new WaitForSeconds(0.30f);
+                yield return new WaitForSeconds(0.32f);
             }
 
-            Object.Destroy(root);
+            Object.Destroy(root, 0.8f);
         }
 
         private static IEnumerator SingularisCataclysmRoutine(
             Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
         {
-            Vector3 corePos = center + Vector3.up * 4.0f;
+            Vector3 corePos = center + Vector3.up * 11.5f;
             GameObject root = new GameObject("Cataclysm_Singularis");
             root.transform.position = corePos;
 
-            Shader singShader = Shader.Find("Custom/MagicWorld/SingularityCore") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            Material voidMat = new Material(singShader);
-            if (voidMat.HasProperty("_BaseColor")) voidMat.SetColor("_BaseColor", Color.black);
-            if (voidMat.HasProperty("_RimColor")) voidMat.SetColor("_RimColor", new Color(3.2f, 0.8f, 5.5f, 1f));
-            Material addMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+            PentaSpec spec = PentaTripleRegistry.ResolveForAnyPenta(prof, prof.BaseElement);
+            var parts = SingularityVisualBuilder.BuildSingularity(
+                root.transform, prof, spec, baseRadius: 11.5f, hoverHeight: 0f, addGroundCircle: false, compactMode: false);
 
-            GameObject blackHole = CreateVfxPrimitive(root.transform, "SingularisCore", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.5f, voidMat, Color.black);
-            GameObject diskOuter = CreateVfxPrimitive(root.transform, "AccretionDiskOuter", PrimitiveType.Cylinder, Vector3.zero, new Vector3(11.0f, 0.08f, 11.0f), addMat, new Color(2.8f, 0.4f, 4.8f, 0.75f));
-            GameObject diskEclipse = CreateVfxPrimitive(root.transform, "EclipseRing", PrimitiveType.Cylinder, Vector3.zero, new Vector3(7.2f, 0.06f, 7.2f), addMat, new Color(3.8f, 3.2f, 1.8f, 0.85f));
-            diskOuter.transform.localRotation = Quaternion.Euler(22f, 0f, 12f);
-            diskEclipse.transform.localRotation = Quaternion.Euler(-26f, 30f, -18f);
-
-            // Lente gravitacional colossal no disco de acreção + detritos de terreno sendo sugados!
-            GameObject lensSphere = EnvironmentalReactionHub.SpawnLensingDistortion(
-                root.transform, corePos, scale: 12.5f, ringHdrColor: new Color(2.8f, 0.7f, 5.2f, 1f), strength: 0.14f, swirlSpeed: 5.5f, duration: 0f);
-            EnvironmentalReactionHub.SpawnOrbitingTerrainDebris(corePos, 11.5f, count: 16, duration: 2.75f, explodeOutward: false);
-
-            const float activeDur = 2.8f;
+            const float activeDur = 4.2f;
             float elapsed = 0f;
             float tickTimer = 0f;
 
@@ -356,17 +663,11 @@ namespace MagicWorld.Magic.Execution
                 elapsed += dt;
                 tickTimer -= dt;
 
-                float grow = Mathf.Clamp01(elapsed / 0.35f);
-                float pulse = 3.8f * grow + Mathf.Sin(elapsed * 14f) * 0.22f;
-                blackHole.transform.localScale = Vector3.one * pulse;
-                diskOuter.transform.Rotate(0f, 340f * dt, 0f, Space.Self);
-                diskEclipse.transform.Rotate(0f, -440f * dt, 0f, Space.Self);
-
                 if (tickTimer <= 0f && executor != null && executor.gameObject.activeInHierarchy)
                 {
                     tickTimer = 0.25f;
-                    // Sucção gravitacional massiva (15m) + dispel de barreiras/armadilhas + dreno de mana
-                    GravityWellField.ApplyImplosionImpulse(corePos, 15.0f, 14.5f, owner);
+                    // Sucção gravitacional massiva (16m) + dispel de barreiras/armadilhas + dreno de mana
+                    GravityWellField.ApplyImplosionImpulse(corePos, 16.0f, 16.5f, owner, affectOwner: true);
                     ShatterNearbyEnemyBarriers(center, 12.0f, owner);
 
                     int hits = Physics.OverlapSphereNonAlloc(corePos, 15.0f, OverlapBuf, ~0, QueryTriggerInteraction.Collide);
@@ -388,13 +689,15 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
-            // Colapso Cósmico Final (14m de raio + cegueira 2.5s + implosão violenta)
+            // Fase final: Implosão Crítica + Onda de Choque Gravitacional (1.05s) sincronizada com o dano cósmico de 14m + cegueira!
+            float collapseDur = SingularityDynamicAnimator.DefaultCollapseDuration;
+            parts.DynamicAnimator?.BeginCollapse(collapseDur);
+            yield return new WaitForSeconds(collapseDur * SingularityDynamicAnimator.CollapseSnapRatio);
+
             if (executor != null && executor.gameObject.activeInHierarchy)
             {
-                SpellVisualAssembler.SpawnImpactExplosion(prof, corePos, scale: 2.4f, withShockwaveDome: true);
                 SpellAudioLibrary.PlayImpact(prof, corePos);
-                ArcaneCombatUtils.SpawnBurst(corePos, 11.0f, new Color(0.55f, 0.1f, 1.0f), null);
-                GravityWellField.ApplyImplosionImpulse(corePos, 15.0f, 22.0f, owner);
+                GravityWellField.ApplyImplosionImpulse(corePos, 16.0f, 24.0f, owner, affectOwner: true);
                 executor.ApplyAreaEffectAuthoritative(center, 14.0f, prof, owner, prof.BaseDamage * 0.85f);
 
                 int hits = Physics.OverlapSphereNonAlloc(center, 14.0f, OverlapBuf, ~0, QueryTriggerInteraction.Ignore);
@@ -407,7 +710,7 @@ namespace MagicWorld.Magic.Execution
                 }
             }
 
-            Object.Destroy(voidMat);
+            yield return new WaitForSeconds(collapseDur * (1f - SingularityDynamicAnimator.CollapseSnapRatio));
             Object.Destroy(root);
         }
 
@@ -421,24 +724,29 @@ namespace MagicWorld.Magic.Execution
             GameObject root = new GameObject("Cataclysm_Miasma");
             root.transform.position = groundPos;
 
-            Material addMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: false);
             const float swampRadius = 11.0f;
 
-            // Poça/Lago ácido gigante no chão
-            GameObject poolDisc = CreateVfxPrimitive(root.transform, "MiasmaSwampPool", PrimitiveType.Cylinder,
-                Vector3.up * 0.08f, new Vector3(swampRadius * 2f, 0.08f, swampRadius * 2f), addMat, new Color(0.16f, 0.42f, 0.12f, 0.78f));
-
-            // 6 Gêiseres Ácidos distribuídos pelo pântano
-            Transform[] geysers = new Transform[6];
-            for (int i = 0; i < 6; i++)
+            // Pântano Ácido REAL 3D (escorre morro abaixo, cai em buracos e corrói agressivamente o terreno por 20s!)
+            Fusion.PlayerRef miasmaOwnerRef = Fusion.PlayerRef.None;
+            if (owner != null)
             {
-                float ang = (i / 6f) * Mathf.PI * 2f;
-                float dist = (i % 2 == 0) ? 4.2f : 7.8f;
-                Vector3 gPos = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
-                GameObject g = CreateVfxPrimitive(root.transform, $"AcidGeyser_{i}", PrimitiveType.Cylinder,
-                    gPos + Vector3.up * 2.2f, new Vector3(1.4f, 2.4f, 1.4f), addMat, new Color(0.28f, 0.85f, 0.18f, 0.65f));
-                geysers[i] = g.transform;
+                Fusion.NetworkObject no = owner.GetComponent<Fusion.NetworkObject>();
+                if (no != null && no.IsValid)
+                    miasmaOwnerRef = no.StateAuthority != Fusion.PlayerRef.None ? no.StateAuthority : no.InputAuthority;
             }
+            MagicWorld.World.MagicFluidSimulationManager.PourFluid(
+                groundPos, swampRadius * 0.56f, 1.85f,
+                MagicWorld.World.MagicFluidType.Acid, owner, miasmaOwnerRef,
+                MagicWorld.World.MagicFluidSimulationManager.DefaultFluidLifetime);
+            LuminousAoECircleBuilder.CreateGroundMagicCircle(root.transform, "MiasmaSwampCircle", swampRadius * 1.02f, new Color(0.32f, 0.96f, 0.22f), out _, intensity: 2.4f);
+
+            // Névoa tóxica densa e rasteira + bolhas/respingos ácidos vivos sobre o veneno líquido no chão (ZERO cilindros!)
+            SpawnToxicOrVolcanicMistCloud(
+                root.transform,
+                swampRadius * 0.88f,
+                new Color(0.18f, 0.72f, 0.14f, 0.62f),
+                new Color(0.28f, 0.14f, 0.42f, 0.48f),
+                isVolcanic: false);
 
             const float duration = 5.5f;
             float elapsed = 0f;
@@ -450,21 +758,10 @@ namespace MagicWorld.Magic.Execution
                 elapsed += dt;
                 tickTimer -= dt;
 
-                // Animação borbulhante dos gêiseres ácidos
-                for (int i = 0; i < geysers.Length; i++)
-                {
-                    if (geysers[i] == null) continue;
-                    float h = 1.4f + Mathf.Abs(Mathf.Sin(elapsed * 4.2f + i * 1.1f)) * 3.2f;
-                    geysers[i].localScale = new Vector3(1.35f, h, 1.35f);
-                    Vector3 lp = geysers[i].localPosition;
-                    geysers[i].localPosition = new Vector3(lp.x, h, lp.z);
-                }
-
                 if (tickTimer <= 0f && executor != null && executor.gameObject.activeInHierarchy)
                 {
                     tickTimer = 0.55f;
                     executor.ApplyAreaEffectAuthoritative(groundPos, swampRadius, prof, owner, prof.BaseDamage * 0.24f);
-                    ArcaneCombatUtils.SpawnBurst(groundPos + Vector3.up * 1.2f, 5.5f, new Color(0.32f, 0.95f, 0.20f), null);
 
                     // Derruba quem tentar voar sobre o pântano + lentidão pesada + dreno de mana
                     int hits = Physics.OverlapSphereNonAlloc(groundPos + Vector3.up * 4f, swampRadius, OverlapBuf, ~0, QueryTriggerInteraction.Ignore);
@@ -486,8 +783,111 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
-            if (poolDisc != null) poolDisc.SetActive(false);
             Object.Destroy(root);
+        }
+
+        private static void SpawnToxicOrVolcanicMistCloud(Transform parent, float radius, Color primaryMist, Color darkAccent, bool isVolcanic)
+        {
+            // 1) Banco espesso de névoa tóxica / fumaceira vulcânica pairando baixo sobre o líquido real no chão
+            GameObject mistGo = new GameObject(isVolcanic ? "VolcanicSteamBank" : "ToxicFogBank");
+            mistGo.SetActive(false);
+            mistGo.transform.SetParent(parent, false);
+            mistGo.transform.localPosition = Vector3.up * 0.65f;
+            ParticleSystem mistPs = mistGo.AddComponent<ParticleSystem>();
+            var mm = mistPs.main;
+            mm.playOnAwake = false;
+            mm.loop = true;
+            mm.duration = 2.0f;
+            mm.simulationSpace = ParticleSystemSimulationSpace.World;
+            mm.startLifetime = new ParticleSystem.MinMaxCurve(1.8f, 3.1f);
+            mm.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.85f);
+            mm.startSize = new ParticleSystem.MinMaxCurve(radius * 0.26f, radius * 0.52f);
+            mm.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            mm.startColor = new ParticleSystem.MinMaxGradient(primaryMist, darkAccent);
+            mm.maxParticles = 96;
+
+            var mem = mistPs.emission;
+            mem.rateOverTime = 30f;
+
+            var msh = mistPs.shape;
+            msh.shapeType = ParticleSystemShapeType.Circle;
+            msh.radius = radius;
+            msh.rotation = new Vector3(-90f, 0f, 0f);
+
+            var mvel = mistPs.velocityOverLifetime;
+            mvel.enabled = true;
+            mvel.y = new ParticleSystem.MinMaxCurve(0.45f, 1.25f);
+            mvel.orbitalY = new ParticleSystem.MinMaxCurve(-0.35f, 0.35f);
+
+            var mnoise = mistPs.noise;
+            mnoise.enabled = true;
+            mnoise.strength = 0.75f;
+            mnoise.frequency = 0.42f;
+            mnoise.scrollSpeed = 0.35f;
+
+            var mcol = mistPs.colorOverLifetime;
+            mcol.enabled = true;
+            Gradient mg = new Gradient();
+            mg.SetKeys(
+                new[] { new GradientColorKey(primaryMist, 0f), new GradientColorKey(Color.Lerp(primaryMist, darkAccent, 0.55f), 0.55f), new GradientColorKey(darkAccent, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(primaryMist.a, 0.20f), new GradientAlphaKey(primaryMist.a * 0.78f, 0.65f), new GradientAlphaKey(0f, 1f) });
+            mcol.color = mg;
+
+            var msz = mistPs.sizeOverLifetime;
+            msz.enabled = true;
+            msz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.55f), new Keyframe(0.55f, 1.25f), new Keyframe(1f, 1.48f)));
+
+            ParticleSystemRenderer mpsr = mistGo.GetComponent<ParticleSystemRenderer>();
+            if (mpsr != null)
+            {
+                mpsr.sharedMaterial = SpellElementFlyweight.GetSharedSmokeMaterial();
+                mpsr.shadowCastingMode = ShadowCastingMode.Off;
+                mpsr.receiveShadows = false;
+            }
+            mistGo.SetActive(true);
+            mistPs.Play(true);
+
+            // 2) Bolhas e respingos ácidos/magma saltando da superfície líquida (com gravidade)
+            GameObject bubGo = new GameObject(isVolcanic ? "LavaBubbles" : "AcidBubblesAndSplashes");
+            bubGo.SetActive(false);
+            bubGo.transform.SetParent(parent, false);
+            bubGo.transform.localPosition = Vector3.up * 0.22f;
+            ParticleSystem bubPs = bubGo.AddComponent<ParticleSystem>();
+            var bm = bubPs.main;
+            bm.playOnAwake = false;
+            bm.loop = true;
+            bm.duration = 2.0f;
+            bm.simulationSpace = ParticleSystemSimulationSpace.World;
+            bm.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+            bm.startSpeed = new ParticleSystem.MinMaxCurve(2.2f, 5.2f);
+            bm.startSize = new ParticleSystem.MinMaxCurve(0.24f, 0.62f);
+            bm.gravityModifier = 0.95f;
+            bm.startColor = isVolcanic
+                ? new Color(1.0f, 0.52f, 0.10f, 0.95f)
+                : new Color(0.42f, 1.0f, 0.20f, 0.92f);
+            bm.maxParticles = 84;
+
+            var bem = bubPs.emission;
+            bem.rateOverTime = 38f;
+
+            var bsh = bubPs.shape;
+            bsh.shapeType = ParticleSystemShapeType.Circle;
+            bsh.radius = radius * 0.88f;
+            bsh.rotation = new Vector3(-90f, 0f, 0f);
+
+            var bsz = bubPs.sizeOverLifetime;
+            bsz.enabled = true;
+            bsz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.6f), new Keyframe(0.35f, 1.15f), new Keyframe(1f, 0.1f)));
+
+            ParticleSystemRenderer bpsr = bubGo.GetComponent<ParticleSystemRenderer>();
+            if (bpsr != null)
+            {
+                bpsr.sharedMaterial = isVolcanic ? SpellElementFlyweight.GetSharedFireMaterial() : SpellElementFlyweight.GetSharedFluidMaterial();
+                bpsr.shadowCastingMode = ShadowCastingMode.Off;
+                bpsr.receiveShadows = false;
+            }
+            bubGo.SetActive(true);
+            bubPs.Play(true);
         }
 
         private static IEnumerator MonolithCataclysmRoutine(
@@ -496,19 +896,49 @@ namespace MagicWorld.Magic.Execution
             GameObject root = new GameObject("Cataclysm_Monolith");
             root.transform.position = center;
 
-            Shader rockShader = Shader.Find("Custom/MagicWorld/StylizedSolidSpell") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            Material rockMat = new Material(rockShader);
-            if (rockMat.HasProperty("_BaseColor")) rockMat.SetColor("_BaseColor", new Color(0.42f, 0.32f, 0.22f, 1f));
-            if (rockMat.HasProperty("_ShadowColor")) rockMat.SetColor("_ShadowColor", new Color(0.18f, 0.12f, 0.08f, 1f));
-            if (rockMat.HasProperty("_CrackColor")) rockMat.SetColor("_CrackColor", new Color(1.8f, 1.0f, 0.3f, 1f));
-            if (rockMat.HasProperty("_CrackIntensity")) rockMat.SetFloat("_CrackIntensity", 0.65f);
+            Material rockMat = GetSharedMonolithRockMaterial();
+            if (_sharedCataclysmMpb == null) _sharedCataclysmMpb = new MaterialPropertyBlock();
+
+            // Círculo sísmico colossal no chão (MaterialPropertyBlock)
+            LuminousAoECircleBuilder.CreateGroundMagicCircle(root.transform, "MonolithSeismicCircle", 11.5f, new Color(0.92f, 0.62f, 0.22f), out _, intensity: 3.1f);
 
             const int rockCount = 8;
+            SpellVfxLibrary vfxLib = SpellVfxLibrary.Load();
+            Mesh monolithRockMesh = vfxLib != null && vfxLib.cadoFloatingMountainMesh != null
+                ? vfxLib.cadoFloatingMountainMesh
+                : null;
+
             Transform[] monoliths = new Transform[rockCount];
             for (int i = 0; i < rockCount; i++)
             {
-                GameObject m = CreateVfxPrimitive(root.transform, $"GiantMonolith_{i}", PrimitiveType.Cube,
-                    Vector3.zero, new Vector3(1.8f, 4.4f, 1.8f), rockMat, Color.white);
+                GameObject m;
+                if (monolithRockMesh != null)
+                {
+                    m = new GameObject($"GiantMonolith_{i}");
+                    m.transform.SetParent(root.transform, false);
+                    m.transform.localScale = new Vector3(1.15f, 1.85f, 1.15f);
+                    m.AddComponent<MeshFilter>().sharedMesh = monolithRockMesh;
+                    MeshRenderer mrSculpt = m.AddComponent<MeshRenderer>();
+                    mrSculpt.sharedMaterial = rockMat;
+                    mrSculpt.shadowCastingMode = ShadowCastingMode.Off;
+                    mrSculpt.receiveShadows = false;
+                }
+                else
+                {
+                    m = CreateVfxPrimitive(root.transform, $"GiantMonolith_{i}", PrimitiveType.Cube,
+                        Vector3.zero, new Vector3(1.8f, 4.4f, 1.8f), rockMat, Color.white);
+                }
+
+                MeshRenderer mr = m.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    _sharedCataclysmMpb.Clear();
+                    _sharedCataclysmMpb.SetColor("_BaseColor", new Color(0.42f, 0.34f, 0.25f, 1f));
+                    _sharedCataclysmMpb.SetColor("_ShadowColor", new Color(0.17f, 0.13f, 0.10f, 1f));
+                    _sharedCataclysmMpb.SetColor("_CrackColor", new Color(0.32f, 0.22f, 0.14f, 1f));
+                    _sharedCataclysmMpb.SetFloat("_CrackIntensity", 0.12f);
+                    mr.SetPropertyBlock(_sharedCataclysmMpb);
+                }
                 m.transform.localRotation = Quaternion.Euler(Random.Range(-22f, 22f), Random.Range(0f, 360f), Random.Range(-22f, 22f));
                 monoliths[i] = m.transform;
             }
@@ -547,12 +977,21 @@ namespace MagicWorld.Magic.Execution
                 yield return null;
             }
 
-            // Clímax: Todos os 8 Monolitos colidem violentamente no centro -> Explosão Sísmica Colossal (13m) + Stun 1.2s!
+            // Clímax: Todos os 8 Monolitos colidem e DESMORONAM em estilhaços reais de rocha + nuvem pesada de poeira sísmica (ZERO bolinha amarela!)
             if (executor != null && executor.gameObject.activeInHierarchy)
             {
-                SpellVisualAssembler.SpawnImpactExplosion(prof, center + Vector3.up * 1.5f, scale: 2.5f, withShockwaveDome: true);
+                PentaVisualExtensions.SpawnShatterOrCrumbleDebris(
+                    center + Vector3.up * 2.2f,
+                    new Color(0.42f, 0.34f, 0.25f, 1f),
+                    new Color(0.75f, 0.62f, 0.42f, 1f),
+                    isCrystal: false,
+                    isDark: false,
+                    chunkCount: 24,
+                    radius: 4.5f,
+                    speed: 17f,
+                    chunkScale: 1.15f);
+                AnimeImpactFX.SpawnFlightMachRing(center + Vector3.up * 0.3f, Vector3.up, new Color(1.6f, 1.15f, 0.55f), 8.0f);
                 SpellAudioLibrary.PlayImpact(prof, center);
-                ArcaneCombatUtils.SpawnBurst(center + Vector3.up * 1.5f, 11.0f, new Color(0.85f, 0.55f, 0.25f), null);
                 ShatterNearbyEnemyBarriers(center, 13.0f, owner);
                 executor.ApplyAreaEffectAuthoritative(center, 13.0f, prof, owner, prof.BaseDamage * 0.95f);
 
@@ -570,7 +1009,6 @@ namespace MagicWorld.Magic.Execution
                 }
             }
 
-            Object.Destroy(rockMat);
             Object.Destroy(root);
         }
 
@@ -609,26 +1047,59 @@ namespace MagicWorld.Magic.Execution
         private static IEnumerator CataclysmusMeteorShowerRoutine(
             Vector3 center, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor)
         {
+            // Torre colossal de 5 círculos flamejantes no céu + chuva real de 4 meteoros esculpidos caindo em ângulo (ZERO bolotas laranjas!)
+            GameObject skyRoot = new GameObject("Cataclysmus_StackedExplosionCircles");
+            skyRoot.transform.position = center;
+            LuminousAoECircleBuilder.CreateStackedRitualSkyCircles(
+                skyRoot.transform, "CataclysmusSkyTower", baseRadius: 6.2f,
+                elementColor: new Color(1.0f, 0.42f, 0.10f), tiers: 5, heightStep: 6.2f, intensity: 3.4f);
+            Object.Destroy(skyRoot, 3.4f);
+
+            PentaSpec exitiumSpec = PentaTripleRegistry.ResolveForAnyPenta(prof, MagicElement.Ignis);
             for (int i = 0; i < 4; i++)
             {
-                yield return new WaitForSeconds(0.24f);
-                if (executor == null || !executor.gameObject.activeInHierarchy) yield break;
                 float angle = i * (Mathf.PI * 0.5f) + 0.4f;
-                Vector3 hitPos = center + new Vector3(Mathf.Cos(angle) * 3.8f, 0f, Mathf.Sin(angle) * 3.8f);
-                SpellVisualAssembler.SpawnImpactExplosion(prof, hitPos, scale: 1.1f, withShockwaveDome: false);
+                Vector3 hitPos = center + new Vector3(Mathf.Cos(angle) * 5.2f, 0f, Mathf.Sin(angle) * 5.2f);
+                Vector3 skyStart = hitPos + new Vector3(Mathf.Cos(angle + 1.2f) * 14f, 44f, Mathf.Sin(angle + 1.2f) * 14f);
+                const float fallDur = 0.34f;
+                GameObject subMeteor = PentaVisualExtensions.SpawnTypedRainDrop(exitiumSpec, skyStart, hitPos, fallDur, isThirdCircle: true);
+                float t = 0f;
+                while (t < fallDur)
+                {
+                    t += Time.deltaTime;
+                    if (subMeteor != null)
+                        subMeteor.transform.position = Vector3.Lerp(skyStart, hitPos, Mathf.Clamp01(t / fallDur));
+                    yield return null;
+                }
+                if (subMeteor != null) Object.Destroy(subMeteor);
+                if (executor == null || !executor.gameObject.activeInHierarchy) yield break;
+
+                AnimeImpactFX.SpawnFiveLayerExplosion(prof, hitPos, scale: i == 3 ? 1.55f : 1.08f, isHeavyOrFusion: true);
+                PentaVisualExtensions.SpawnShatterOrCrumbleDebris(
+                    hitPos + Vector3.up * 0.8f,
+                    new Color(0.16f, 0.06f, 0.04f, 1f),
+                    new Color(2.4f, 0.65f, 0.10f, 1f),
+                    isCrystal: false, isDark: false, chunkCount: 12, radius: 2.2f, speed: 15f, chunkScale: 0.72f);
                 SpellAudioLibrary.PlayImpact(prof, hitPos);
-                executor.ApplyAreaEffectAuthoritative(hitPos, 3.8f, prof, owner, prof.BaseDamage * 0.35f);
+                executor.ApplyAreaEffectAuthoritative(hitPos, 5.2f, prof, owner, prof.BaseDamage * 0.35f);
             }
         }
 
         private static void FireRefractionStar(
             Vector3 origin, ResolvedElementProfile prof, CombatantIdentity owner, ModularSpellExecutor executor, int rayCount, float dmgMult, float range = 14f)
         {
-            Vector3 start = origin + Vector3.up * 0.65f;
+            // Ângulo inicial aleatório + jitter angular + variação vertical -> NUNCA cria uma cruz rígida em '+'!
+            float baseAngle = Random.Range(0f, 360f);
+            bool isElectric = prof != null && (prof.ChainLightning || prof.Fusion == ElementalFusion.Fulgur || prof.Cataclysm == TripleCataclysm.Aetherstorm);
+            Color primaryCol = prof != null ? prof.PrimaryColor : Color.cyan;
+            Color secondaryCol = Color.Lerp(primaryCol, Color.white, 0.75f);
+
             for (int i = 0; i < rayCount; i++)
             {
-                float angle = (i / (float)rayCount) * 360f;
-                Vector3 dir = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
+                float angle = baseAngle + (i / (float)rayCount) * 360f + Random.Range(-22f, 22f);
+                float pitch = Random.Range(-10f, 18f);
+                Vector3 start = origin + Vector3.up * Random.Range(0.7f, 3.8f);
+                Vector3 dir = Quaternion.Euler(pitch, angle, 0f) * Vector3.forward;
                 Vector3 end = start + dir * range;
 
                 if (Physics.Raycast(start, dir, out RaycastHit hit, range, ~0, QueryTriggerInteraction.Ignore))
@@ -639,7 +1110,15 @@ namespace MagicWorld.Magic.Execution
                         executor.ApplyAreaEffectAuthoritative(end, 1.8f, prof, owner, prof.BaseDamage * dmgMult);
                 }
 
-                SpawnRefractionRayVisual(start, end, prof.PrimaryColor);
+                if (isElectric)
+                {
+                    // Em Olympus / Fulgur: arcos elétricos luminosos fluidos e ramificados em vez de linhas retas em '+'!
+                    PentaVisualExtensions.SpawnBranchingLightningBolt(start, end, primaryCol, secondaryCol, width: 0.34f, duration: 0.28f, subForks: 2);
+                }
+                else
+                {
+                    SpawnRefractionRayVisual(start, end, primaryCol);
+                }
             }
         }
 
@@ -650,31 +1129,78 @@ namespace MagicWorld.Magic.Execution
                 go = RayPool.Dequeue();
 
             LineRenderer lr;
+            LineRenderer coreLr;
+            const int segs = 12;
             if (go == null)
             {
                 go = new GameObject("RefractionRay_Pooled");
                 lr = go.AddComponent<LineRenderer>();
                 lr.useWorldSpace = true;
-                lr.positionCount = 2;
-                lr.startWidth = 0.14f;
-                lr.endWidth = 0.05f;
+                lr.positionCount = segs;
                 lr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
                 lr.shadowCastingMode = ShadowCastingMode.Off;
                 lr.receiveShadows = false;
+                lr.numCapVertices = 4;
+                lr.widthCurve = new AnimationCurve(new Keyframe(0f, 0.55f), new Keyframe(0.25f, 1.0f), new Keyframe(0.85f, 0.45f), new Keyframe(1f, 0.04f));
+
+                GameObject coreGo = new GameObject("FluidLightCore");
+                coreGo.transform.SetParent(go.transform, false);
+                coreLr = coreGo.AddComponent<LineRenderer>();
+                coreLr.useWorldSpace = true;
+                coreLr.positionCount = segs;
+                coreLr.sharedMaterial = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
+                coreLr.shadowCastingMode = ShadowCastingMode.Off;
+                coreLr.receiveShadows = false;
+                coreLr.numCapVertices = 4;
+                coreLr.widthCurve = lr.widthCurve;
             }
             else
             {
                 lr = go.GetComponent<LineRenderer>();
+                Transform coreT = go.transform.Find("FluidLightCore");
+                coreLr = coreT != null ? coreT.GetComponent<LineRenderer>() : null;
                 go.SetActive(true);
             }
 
-            lr.SetPosition(0, start);
-            lr.SetPosition(1, end);
-            lr.startColor = color;
-            lr.endColor = Color.white;
+            // Curva orgânica fluida de luz (ondulação senoidal suave + núcleo branco-brilhante!)
+            Vector3 delta = end - start;
+            Vector3 dir = delta.sqrMagnitude > 0.001f ? delta.normalized : Vector3.forward;
+            Vector3 sideA = Vector3.Cross(dir, Vector3.up);
+            if (sideA.sqrMagnitude < 0.001f) sideA = Vector3.right;
+            sideA.Normalize();
+            Vector3 sideB = Vector3.Cross(dir, sideA).normalized;
+
+            float waveAmp = Mathf.Clamp(delta.magnitude * 0.075f, 0.35f, 1.55f);
+            float phase = Random.Range(0f, Mathf.PI * 2f);
+            float freq = Random.Range(1.6f, 2.8f);
+            float arcLift = Random.Range(0.2f, 1.1f);
+
+            lr.positionCount = segs;
+            lr.widthMultiplier = 0.52f;
+            lr.startColor = Color.Lerp(color, Color.white, 0.35f) * 2.2f;
+            lr.endColor = new Color(color.r, color.g, color.b, 0.15f);
+
+            if (coreLr != null)
+            {
+                coreLr.positionCount = segs;
+                coreLr.widthMultiplier = 0.20f;
+                coreLr.startColor = Color.white * 3.0f;
+                coreLr.endColor = Color.Lerp(color, Color.white, 0.65f) * 1.8f;
+            }
+
+            for (int i = 0; i < segs; i++)
+            {
+                float t = i / (float)(segs - 1);
+                float env = Mathf.Sin(t * Mathf.PI);
+                Vector3 p = Vector3.Lerp(start, end, t);
+                p += sideA * (Mathf.Sin(t * Mathf.PI * freq + phase) * waveAmp * env);
+                p += sideB * (Mathf.Cos(t * Mathf.PI * (freq * 0.7f) + phase) * waveAmp * 0.45f * env + arcLift * env);
+                lr.SetPosition(i, p);
+                if (coreLr != null) coreLr.SetPosition(i, p);
+            }
 
             PooledAutoReturn ret = go.GetComponent<PooledAutoReturn>() ?? go.AddComponent<PooledAutoReturn>();
-            ret.Arm(0.28f, () =>
+            ret.Arm(0.32f, () =>
             {
                 if (go == null) return;
                 go.SetActive(false);
@@ -747,26 +1273,15 @@ namespace MagicWorld.Magic.Execution
             {
                 Collider c = OverlapBuf[i];
                 if (c == null) continue;
-                OrbisRockPlate plate = c.GetComponentInParent<OrbisRockPlate>();
-                if (plate != null)
+                QuadraVallumBehaviour vallum = c.GetComponentInParent<QuadraVallumBehaviour>();
+                if (vallum != null && !vallum.IsBroken && vallum.Owner != attacker)
                 {
-                    Object.Destroy(plate.gameObject);
+                    vallum.ShatterWall();
                     shatteredAny = true;
-                    continue;
-                }
-                QuadraZoneBehaviour quadra = c.GetComponentInParent<QuadraZoneBehaviour>();
-                if (quadra != null && quadra.gameObject != null)
-                {
-                    SpellCollisionVolume vol = quadra.GetComponent<SpellCollisionVolume>();
-                    if (vol == null || vol.Owner != attacker)
-                    {
-                        Object.Destroy(quadra.gameObject);
-                        shatteredAny = true;
-                    }
                 }
             }
             if (shatteredAny)
-                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("ESCUDO QUEBRADO!", new Color(1.0f, 0.34f, 0.46f));
+                MagicWorld.Magic.UI.CombatEventBannerHUD.ShowStatusToast("MURALHA QUEBRADA!", new Color(1.0f, 0.34f, 0.46f));
         }
     }
 
@@ -805,43 +1320,94 @@ namespace MagicWorld.Magic.Execution
         public void Initialize(TripleCataclysm cataclysm, ResolvedElementProfile prof)
         {
             _cataclysm = cataclysm;
-            Material addMat = SpellElementFlyweight.GetSharedParticlesMaterial(additive: true);
             Color col = prof != null ? prof.PrimaryColor : Color.white;
 
-            if (cataclysm == TripleCataclysm.Singularis)
+            bool isDarkVoidOrEclipse =
+                cataclysm == TripleCataclysm.Singularis ||
+                cataclysm == TripleCataclysm.Coronam ||
+                cataclysm == TripleCataclysm.Oblivion ||
+                cataclysm == TripleCataclysm.Voidstorm ||
+                cataclysm == TripleCataclysm.Leviathan ||
+                cataclysm == TripleCataclysm.Erebus ||
+                cataclysm == TripleCataclysm.Styx ||
+                cataclysm == TripleCataclysm.Noxfulgur ||
+                cataclysm == TripleCataclysm.Tartarus ||
+                cataclysm == TripleCataclysm.Cineravortex ||
+                cataclysm == TripleCataclysm.Obsilux ||
+                cataclysm == TripleCataclysm.Noxgelu ||
+                cataclysm == TripleCataclysm.Desolatio;
+
+            if (cataclysm == TripleCataclysm.Singularis || cataclysm == TripleCataclysm.Coronam)
             {
                 _savedAmbientIntensity = RenderSettings.ambientIntensity;
-                RenderSettings.ambientIntensity = Mathf.Max(0.18f, _savedAmbientIntensity * 0.25f);
+                RenderSettings.ambientIntensity = Mathf.Max(0.18f, _savedAmbientIntensity * 0.28f);
                 _modifiedAmbient = true;
             }
 
-            int count = cataclysm == TripleCataclysm.Supernova ? 3 : 6;
+            Material voidMat = PentaFluxArchetypeBuilder.GetSharedSingularityMaterial();
+            Material vortexMat = PentaFluxArchetypeBuilder.GetSharedVortexScrollMaterial();
+            Mesh spikeMesh = ProceduralSpellMeshCache.GetCrystalSpikeMesh();
+            MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+
+            int count = cataclysm == TripleCataclysm.Supernova ? 4 : 6;
             _props = new Transform[count];
             for (int i = 0; i < count; i++)
             {
-                PrimitiveType shape = cataclysm == TripleCataclysm.Monolith || cataclysm == TripleCataclysm.Aurora
-                    ? PrimitiveType.Cube
-                    : PrimitiveType.Sphere;
-                GameObject go = GameObject.CreatePrimitive(shape);
-                go.name = $"CataclysmTelegraphProp_{i}";
-                go.transform.SetParent(transform, false);
-                Collider c = go.GetComponent<Collider>();
-                if (c != null) Destroy(c);
-
-                MeshRenderer mr = go.GetComponent<MeshRenderer>();
-                if (mr != null)
+                GameObject go;
+                if (cataclysm == TripleCataclysm.Monolith || cataclysm == TripleCataclysm.Aurora || cataclysm == TripleCataclysm.Opalis || cataclysm == TripleCataclysm.Astralith)
                 {
-                    mr.sharedMaterial = addMat;
-                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    go = new GameObject($"CataclysmTelegraphShard_{i}");
+                    go.transform.SetParent(transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = spikeMesh;
+                    MeshRenderer mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = vortexMat;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     mr.receiveShadows = false;
-                    SpellElementFlyweight.ApplyColorWithPropertyBlock(mr, col, col * 3.5f);
+                    mpb.Clear();
+                    mpb.SetColor("_BaseColor", col * 1.4f);
+                    mpb.SetColor("_SecondaryColor", Color.white * 1.2f);
+                    mpb.SetVector("_ScrollSpeed", new Vector4(1.2f, -2.0f, 0f, 0f));
+                    mpb.SetFloat("_AlphaFade", 0.85f);
+                    mr.SetPropertyBlock(mpb);
+                }
+                else
+                {
+                    go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    go.name = $"CataclysmTelegraphOrb_{i}";
+                    go.transform.SetParent(transform, false);
+                    Collider c = go.GetComponent<Collider>();
+                    if (c != null) Destroy(c);
+                    MeshRenderer mr = go.GetComponent<MeshRenderer>();
+                    if (mr != null)
+                    {
+                        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        mr.receiveShadows = false;
+                        mpb.Clear();
+                        if (isDarkVoidOrEclipse)
+                        {
+                            // Orbes negros eclipsados com borda fina carmesim/violeta (ZERO quadrados amarelos estourados!)
+                            mr.sharedMaterial = voidMat;
+                            Color rim = cataclysm == TripleCataclysm.Coronam ? new Color(1.9f, 0.34f, 0.62f, 1f) : (col * 2.2f);
+                            mpb.SetColor("_RimColor", rim);
+                            mpb.SetFloat("_RimPower", 4.2f);
+                        }
+                        else
+                        {
+                            mr.sharedMaterial = vortexMat;
+                            mpb.SetColor("_BaseColor", col * 1.45f);
+                            mpb.SetColor("_SecondaryColor", Color.Lerp(col, Color.white, 0.45f) * 1.35f);
+                            mpb.SetVector("_ScrollSpeed", new Vector4(2.2f, -1.8f, 0f, 0f));
+                            mpb.SetFloat("_AlphaFade", 0.82f);
+                        }
+                        mr.SetPropertyBlock(mpb);
+                    }
                 }
 
                 float ang = (i / (float)count) * Mathf.PI * 2f;
-                go.transform.localPosition = new Vector3(Mathf.Cos(ang) * 2.8f, 0.4f, Mathf.Sin(ang) * 2.8f);
-                go.transform.localScale = cataclysm == TripleCataclysm.Aurora
-                    ? new Vector3(0.28f, 1.8f, 0.28f)
-                    : (cataclysm == TripleCataclysm.Monolith ? new Vector3(0.65f, 0.95f, 0.65f) : Vector3.one * 0.55f);
+                go.transform.localPosition = new Vector3(Mathf.Cos(ang) * 2.8f, 0.6f, Mathf.Sin(ang) * 2.8f);
+                go.transform.localScale = (cataclysm == TripleCataclysm.Monolith || cataclysm == TripleCataclysm.Aurora || cataclysm == TripleCataclysm.Opalis || cataclysm == TripleCataclysm.Astralith)
+                    ? new Vector3(0.32f, 1.35f, 0.32f)
+                    : Vector3.one * 0.48f;
                 _props[i] = go.transform;
             }
         }

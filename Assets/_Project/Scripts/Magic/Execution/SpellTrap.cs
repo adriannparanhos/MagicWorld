@@ -292,38 +292,24 @@ namespace MagicWorld.Magic.Execution
                         break;
 
                     case InvocationShape.Quadra:
-                        // Quadra cria a prisão/jaula imediatamente ao redor da armadilha
+                    case InvocationShape.Orbis:
+                        // Quadra cria a prisão CARCER imediatamente ao redor da armadilha
                         for (int i = 0; i < _blueprint.circles.Count; i++)
+                        {
+                            _blueprint.circles[i].shape = InvocationShape.Quadra;
                             _blueprint.circles[i].location = CastLocation.Locus;
+                        }
                         _executor.ExecuteResolvedSpell(_blueprint, _owner, trapPos, resolvedDir, trapPos, _castSeed);
                         break;
 
-                    case InvocationShape.Orbis:
-                        // Orbis gera pulso/estouro diretamente no ponto da armadilha (sem prender no conjurador distante)
-                        ExecuteOrbisTrapDetonation(trapPos, primary);
-                        break;
-
                     case InvocationShape.Custos:
-                    case InvocationShape.Saltus:
-                        // Custos e Saltus executam centrados/orientados a partir da armadilha
+                        // Custos executa centrado/orientado a partir da armadilha
                         _executor.ExecuteResolvedSpell(_blueprint, _owner, launchOrigin, resolvedDir, trapPos, _castSeed);
                         break;
                 }
             }
 
             Destroy(gameObject, 0.15f);
-        }
-
-        private void ExecuteOrbisTrapDetonation(Vector3 trapPos, MagicCircleData primary)
-        {
-            float radius = primary.effectMode == SpellEffectMode.Fragor ? 5.6f : 4.4f;
-            SpellVisualAssembler.BuildOrbisVisual(primary, _profile, ownerTransform: null, center: trapPos + Vector3.up * 0.8f, duration: 1.4f);
-            SpellVisualAssembler.SpawnImpactExplosion(_profile, trapPos + Vector3.up * 0.6f, scale: 1.15f, withShockwaveDome: true);
-            if (_executor != null && _profile != null)
-            {
-                float dmgMult = primary.effectMode == SpellEffectMode.Fragor ? 1.15f : 0.75f;
-                _executor.ApplyAreaEffectAuthoritative(trapPos, radius, _profile, _owner, _profile.BaseDamage * dmgMult);
-            }
         }
 
         private void ExpireGracefully()

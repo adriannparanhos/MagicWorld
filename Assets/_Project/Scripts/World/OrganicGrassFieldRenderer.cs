@@ -16,28 +16,28 @@ namespace MagicWorld.World
 
         [Header("Área e Terreno")]
         [SerializeField] private LayerMask terrainLayer = ~0;
-        [SerializeField] private Vector2 fieldSize = new Vector2(80f, 80f);
-        [SerializeField] private float chunkSize = 16f;
-        [SerializeField] private float raycastStartHeight = 50f;
-        [SerializeField] private float raycastMaxDistance = 120f;
-        [SerializeField] [Range(0.5f, 1f)] private float minSurfaceNormalY = 0.78f;
+        [SerializeField] private Vector2 fieldSize = new Vector2(136f, 136f);
+        [SerializeField] private float chunkSize = 18f;
+        [SerializeField] private float raycastStartHeight = 55f;
+        [SerializeField] private float raycastMaxDistance = 130f;
+        [SerializeField] [Range(0.5f, 1f)] private float minSurfaceNormalY = 0.76f;
 
         [Header("Distribuição Orgânica")]
         [SerializeField] private int randomSeed = 1337;
-        [SerializeField] [Range(0.25f, 2.0f)] private float spacing = 0.55f;
-        [SerializeField] [Range(0f, 0.5f)] private float positionJitter = 0.42f;
-        [SerializeField] [Range(0.01f, 0.25f)] private float clumpingScale = 0.065f;
-        [SerializeField] [Range(0f, 0.8f)] private float clumpingThreshold = 0.28f;
+        [SerializeField] [Range(0.25f, 2.0f)] private float spacing = 0.58f;
+        [SerializeField] [Range(0f, 0.5f)] private float positionJitter = 0.44f;
+        [SerializeField] [Range(0.01f, 0.25f)] private float clumpingScale = 0.055f;
+        [SerializeField] [Range(0f, 0.8f)] private float clumpingThreshold = 0.22f;
 
         [Header("Proporção dos Estilos")]
-        [SerializeField] [Range(0f, 1f)] private float tallGrassChance = 0.25f;
-        [SerializeField] [Range(0f, 1f)] private float flowerChance = 0.08f;
-        [SerializeField] private Vector2 scaleRange = new Vector2(0.8f, 1.35f);
+        [SerializeField] [Range(0f, 1f)] private float tallGrassChance = 0.30f;
+        [SerializeField] [Range(0f, 1f)] private float flowerChance = 0.15f;
+        [SerializeField] private Vector2 scaleRange = new Vector2(0.85f, 1.48f);
         [SerializeField] [Range(0f, 1f)] private float terrainNormalAlignment = 0.35f;
 
         [Header("Performance e Culling")]
         [SerializeField] private Camera targetCamera;
-        [SerializeField] private float maxRenderDistance = 55f;
+        [SerializeField] private float maxRenderDistance = 90f;
         [SerializeField] private bool receiveShadows = true;
 
         private readonly List<GrassChunk> chunks = new List<GrassChunk>();
@@ -124,15 +124,25 @@ namespace MagicWorld.World
 
         private void Update()
         {
+            if (!_voxelEventsBound && MagicWorld.VoxelWorld.VoxelWorldManager.Instance != null)
+            {
+                BindVoxelWorldEvents();
+            }
+
+            if (TotalInstanceCount == 0 && MagicWorld.VoxelWorld.VoxelWorldManager.Instance != null && MagicWorld.VoxelWorld.VoxelWorldManager.Instance.IsWorldReady)
+            {
+                BuildGrassField();
+            }
+
             if (grassMaterial == null || chunks.Count == 0)
             {
                 return;
             }
 
-            if (targetCamera == null)
+            if (targetCamera == null || !targetCamera.isActiveAndEnabled)
             {
                 targetCamera = Camera.main;
-                if (targetCamera == null)
+                if (targetCamera == null || !targetCamera.isActiveAndEnabled)
                 {
                     return;
                 }
@@ -269,6 +279,14 @@ namespace MagicWorld.World
                     }
 
                     if (hit.normal.y < minSurfaceNormalY)
+                    {
+                        continue;
+                    }
+
+                    // Nunca plantar grama dentro do lago cristalino ou sobre pilares/ruinas
+                    var vwmCheck = MagicWorld.VoxelWorld.VoxelWorldManager.Instance;
+                    if (vwmCheck != null && hit.point.y <= vwmCheck.LakeWaterLevelY + 0.25f &&
+                        vwmCheck.IsInsideLakeProtectedZone(sampleX, sampleZ, -2.0f))
                     {
                         continue;
                     }
